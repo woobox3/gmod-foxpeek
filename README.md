@@ -1,14 +1,60 @@
 # foxpeek
 
+<p align="center">
+  <img src="Screenshot%202026-12-23%20140547.png" alt="foxpeek logo" width="100%">
+</p>
+
 foxpeek is a client-side Garry's Mod addon for browsing mounted game files and
 testing small GLua edits in a dark Derma window.
 
 ## Install
 
-Copy this repository's `lua/` directory into an addon folder, for example
-`garrysmod/addons/foxpeek/lua/`. In this Codespace, install the recommended
-`GLua Enhanced` extension when prompted to get GLua syntax support for `.lua`
-files.
+foxpeek is a standard, client-side Garry's Mod addon. No separate installer or
+Workshop subscription is required.
+
+### Windows (manual install)
+
+1. On the GitHub repository page, select **Code** > **Download ZIP**.
+2. Extract the ZIP. Open the extracted `gmod-foxpeek-main` folder (the name may
+   vary if you downloaded a different branch).
+3. Rename that folder to `foxpeek`. Make sure this folder directly contains the
+   `lua` folder.
+4. In Steam, right-click **Garry's Mod** > **Manage** > **Browse local files**.
+   Open `garrysmod`, then `addons`. Copy the `foxpeek` folder here. The final
+   location should look like:
+
+   ```text
+   ...\Steam\steamapps\common\GarrysMod\garrysmod\addons\foxpeek\
+   ```
+
+   If Garry's Mod is installed in a different Steam library, use that library's
+   path. The important part is `GarrysMod\garrysmod\addons\foxpeek`.
+5. Check that these files exist at these exact relative paths:
+
+   ```text
+   garrysmod\addons\foxpeek\lua\autorun\client\cl_foxpeek.lua
+   garrysmod\addons\foxpeek\lua\foxpeek\cl_main.lua
+   ```
+
+   Avoid an extra nested folder such as
+   `addons\foxpeek\gmod-foxpeek-main\lua`; the `lua` directory must be directly
+   inside `addons\foxpeek`.
+6. Start or restart Garry's Mod. In the main menu, open **Options** >
+   **Keyboard** > **Advanced**, enable **Enable developer console**, and apply.
+   Open the developer console with `~` and enter:
+
+   ```text
+   foxpeek_toggle
+   ```
+
+To uninstall, close the game and delete
+`garrysmod\addons\foxpeek`. On Linux or macOS, use Steam's **Browse local
+files** option to find the game folder, then follow the same `garrysmod/addons`
+folder layout.
+
+For GLua editing support while developing the addon in VS Code, install the
+recommended **GLua Enhanced** extension. It is not needed to use foxpeek in
+the game.
 
 ## Use
 
