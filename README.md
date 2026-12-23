@@ -1,3 +1,4 @@
+THIS IS A TINKERING DEVELOPERS TOY NOT A SERIOUS TOOL! (yet)
 # foxpeek
 
 <p align="center">
