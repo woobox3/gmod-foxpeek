@@ -134,14 +134,21 @@ net.Receive(MODEL_SCALE_NET_MESSAGE, function(_, player)
 	end
 
 	if action == 2 then
-		local originalScale = modelScaleOriginals[entity]
-		if originalScale == nil then
+		local original = modelScaleOriginals[entity]
+		if original == nil then
 			SendModelScaleStatus(player, false, "This entity has no FoxPeek scale to reset.")
 			return
 		end
-		entity:SetModelScale(originalScale, 0)
+		entity:SetModelScale(original.scale, 0)
+		local hasCollisionBounds = original.mins ~= nil and original.maxs ~= nil
+		if hasCollisionBounds then
+			entity:SetCollisionBounds(original.mins, original.maxs)
+		end
 		modelScaleOriginals[entity] = nil
-		SendModelScaleStatus(player, true, "Restored " .. entity:GetClass() .. "'s original model scale.")
+		local message = hasCollisionBounds
+			and ("Restored " .. entity:GetClass() .. "'s original model and collision bounds.")
+			or ("Restored " .. entity:GetClass() .. "'s original model scale; its collision bounds are not adjustable.")
+		SendModelScaleStatus(player, true, message)
 		return
 	end
 
@@ -150,12 +157,31 @@ net.Receive(MODEL_SCALE_NET_MESSAGE, function(_, player)
 		return
 	end
 
-	if modelScaleOriginals[entity] == nil then
+	local original = modelScaleOriginals[entity]
+	if original == nil then
 		local originalScale = entity:GetModelScale()
-		modelScaleOriginals[entity] = IsFiniteNumber(originalScale) and originalScale or 1
+		if not IsFiniteNumber(originalScale) then originalScale = 1 end
+		original = {
+			scale = originalScale,
+			referenceScale = originalScale > 0 and originalScale or 1
+		}
+		if isfunction(entity.GetCollisionBounds) and isfunction(entity.SetCollisionBounds) then
+			local mins, maxs = entity:GetCollisionBounds()
+			if isvector(mins) and isvector(maxs) then
+				original.mins = mins
+				original.maxs = maxs
+			end
+		end
+		modelScaleOriginals[entity] = original
 	end
 	entity:SetModelScale(scale, 0)
-	SendModelScaleStatus(player, true, "Applied model scale to " .. entity:GetClass() .. ".")
+	if original.mins and original.maxs then
+		local relativeScale = scale / original.referenceScale
+		entity:SetCollisionBounds(original.mins * relativeScale, original.maxs * relativeScale)
+		SendModelScaleStatus(player, true, "Applied model and collision scale to " .. entity:GetClass() .. ".")
+	else
+		SendModelScaleStatus(player, true, "Applied model scale; this entity's collision bounds are not adjustable.")
+	end
 end)
 
 local function GetSWEPStats(class)

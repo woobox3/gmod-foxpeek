@@ -7,11 +7,11 @@ local THEME_PALETTES = {
 		surface = Color(21, 21, 21),
 		surfaceRaised = Color(30, 30, 30),
 		border = Color(48, 48, 48),
-		text = Color(226, 232, 240),
+		text = Color(255, 255, 255),
 		muted = Color(142, 153, 170),
 		accent = Color(100, 170, 255),
 		accentHover = Color(127, 188, 255),
-		accentText = Color(16, 16, 16),
+		accentText = Color(255, 255, 255),
 		hoverSurface = Color(39, 39, 39),
 		selectedSurface = Color(48, 48, 48),
 		success = Color(113, 211, 160),
@@ -23,11 +23,11 @@ local THEME_PALETTES = {
 		surface = Color(255, 255, 255),
 		surfaceRaised = Color(229, 235, 243),
 		border = Color(196, 205, 216),
-		text = Color(32, 41, 54),
+		text = Color(25, 30, 38),
 		muted = Color(100, 113, 130),
 		accent = Color(45, 112, 205),
 		accentHover = Color(65, 130, 220),
-		accentText = Color(255, 255, 255),
+		accentText = Color(25, 30, 38),
 		hoverSurface = Color(214, 224, 237),
 		selectedSurface = Color(203, 221, 245),
 		success = Color(35, 130, 82),
@@ -1229,7 +1229,7 @@ body { color:var(--editor-text); font:14px/19px "Roboto Mono","Courier New",mono
 	modelScaleInfo:DockMargin(14, 0, 14, 8)
 	modelScaleInfo:SetTall(44)
 	modelScaleInfo:SetWrap(true)
-	modelScaleInfo:SetText("Change the visible model size of entities on this server, including players. Changes do not resize collision bounds and can be used by any connected player.")
+	modelScaleInfo:SetText("Scale visible models and collision bounds where supported, including players. Some physics meshes may retain their original shape. Any connected player can use this.")
 	modelScaleInfo:SetFont("Foxpeek.Small")
 	SetThemeTextColor(modelScaleInfo, "warning")
 
@@ -1271,7 +1271,7 @@ body { color:var(--editor-text); font:14px/19px "Roboto Mono","Courier New",mono
 	local modelScaleSlider = vgui.Create("DNumSlider", modelScaleControls)
 	modelScaleSlider:Dock(TOP)
 	modelScaleSlider:DockMargin(10, 0, 10, 0)
-	modelScaleSlider:SetText("Visual model scale")
+	modelScaleSlider:SetText("Model and hitbox scale")
 	modelScaleSlider:SetMin(0.1)
 	modelScaleSlider:SetMax(5)
 	modelScaleSlider:SetDecimals(2)

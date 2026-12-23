@@ -108,8 +108,8 @@ the game.
   session; custom weapon logic may ignore these standard fields.
 - Select **Model Scale** to list up to 255 model-bearing entities currently on
   the server, including players. Any connected player can set or reset an
-  entity's visible model scale from 0.1x to 5x; this does not change collision
-  bounds and lasts for the entity's current lifetime.
+  entity's model and collision bounds from 0.1x to 5x; some physics meshes may
+  retain their original shape. Changes last for the entity's current lifetime.
 
 Mounted files are opened read-only: foxpeek never changes mounted game content.
 A live run changes only the running client session; it does not update packed
