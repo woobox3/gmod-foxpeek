@@ -607,5 +607,40 @@ function Foxpeek.Toggle()
 end
 
 concommand.Add("foxpeek_toggle", Foxpeek.Toggle)
+
+local function AddContextMenuButton()
+	local contextMenu = g_ContextMenu
+	if not IsValid(contextMenu) then
+		ErrorNoHalt("[foxpeek] Could not add the Context Menu button: g_ContextMenu is unavailable.\n")
+		return
+	end
+
+	local button = Foxpeek.ContextMenuButton
+	if not IsValid(button) or button:GetParent() ~= contextMenu then
+		button = vgui.Create("DButton", contextMenu)
+		Foxpeek.ContextMenuButton = button
+		button:SetText("Open foxpeek")
+		button:SetFont("Foxpeek.Body")
+		button:SetTextColor(C.text)
+		button:SetCursor("hand")
+		button.DoClick = Foxpeek.Open
+		button.Paint = function(self, width, height)
+			local color = self:IsHovered() and Color(39, 48, 61) or C.surfaceRaised
+			draw.RoundedBox(6, 0, 0, width, height, color)
+			surface.SetDrawColor(C.border)
+			surface.DrawOutlinedRect(0, 0, width, height, 1)
+		end
+	end
+
+	button:SetSize(160, 34)
+	button:SetPos(
+		math.max(8, contextMenu:GetWide() - 168),
+		math.max(8, contextMenu:GetTall() - 42)
+	)
+end
+
+hook.Add("OnContextMenuOpen", "Foxpeek.ContextMenuButton", function()
+	timer.Simple(0, AddContextMenuButton)
+end)
 hook.Add("PreGamemodeLoaded", "Foxpeek.CloseOnMapChange", Foxpeek.Close)
 hook.Add("ShutDown", "Foxpeek.CloseOnShutdown", Foxpeek.Close)

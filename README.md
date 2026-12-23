@@ -39,9 +39,9 @@ Workshop subscription is required.
    Avoid an extra nested folder such as
    `addons\foxpeek\gmod-foxpeek-main\lua`; the `lua` directory must be directly
    inside `addons\foxpeek`.
-6. Start or restart Garry's Mod. In the main menu, open **Options** >
-   **Keyboard** > **Advanced**, enable **Enable developer console**, and apply.
-   Open the developer console with `~` and enter:
+6. Start or restart Garry's Mod. Hold **C** to open the Context Menu, then
+   click **Open foxpeek**. You can also open the developer console with `~` and
+   run:
 
    ```text
    foxpeek_toggle
@@ -58,7 +58,8 @@ the game.
 
 ## Use
 
-- Run `foxpeek_toggle` in the client console to open or close the browser.
+- Hold **C** to open the Context Menu and click **Open foxpeek**. Alternatively,
+  run `foxpeek_toggle` in the client console to open or close the browser.
 - Browse `addons`, `lua`, or `gamemodes`, then select a readable text file.
   Search filters the current folder. Files larger than 512 KiB are not opened.
 - Edit a Lua file in the editor and select **Run Live** to execute the buffer
