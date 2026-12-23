@@ -2,7 +2,7 @@ THIS IS A TINKERING DEVELOPERS TOY NOT A SERIOUS TOOL! (yet)
 # foxpeek
 
 <p align="center">
-  <img src="Screenshot%202026-12-23%20140547.png" alt="foxpeek logo" width="100%">
+  <img src="foxpeek banner" alt="foxpeek logo" width="100%">
 </p>
 # foxpeek
 
