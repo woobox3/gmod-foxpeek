@@ -4,11 +4,16 @@
   <img src="./foxpeek%20banner" alt="foxpeek logo" width="100%">
 </p>
 
-foxpeek v4.0 is a Garry's Mod addon for browsing mounted game files, testing
+foxpeek v0.4.1 is a Garry's Mod addon for browsing mounted game files, testing
 GLua edits, and tuning compatible NextBots and SWEPs through a customizable
 Derma interface. It includes a searchable file browser, live Lua editor,
 light and dark themes, a resizable window, and optional server-side tuning
 controls.
+
+> **Developer warning — heavy development:** FoxPeek is experimental and
+> actively changing. Features may be incomplete or unstable; test on a
+> non-production server and keep backups. The live Lua runner executes
+> unsandboxed client code.
 
 ## Install
 
@@ -83,8 +88,11 @@ the game.
   affect or freeze your game.
 - The editor has a synchronized line-number gutter and lightweight Lua syntax
   coloring.
-- Use the header's **Theme** button to switch between light and dark mode. The
-  selected theme is saved in the client's Garry's Mod settings.
+- Use the **Settings** tab to switch between dark and light mode. Your theme
+  preference is saved in the client's Garry's Mod settings. The language
+  setting is included there; English is currently the only available language.
+- Use the **Files**, **NextBots**, **SWEPs**, and **Settings** tabs to move
+  between pages. Page changes and file previews use a subtle fade transition.
 - Resize the Foxpeek window by dragging its bottom-right corner. Its size is
   remembered while the game session is running.
 - Select **NextBot Tuning** in the Foxpeek window to view NextBots on the
@@ -98,6 +106,10 @@ the game.
   Reload time is available only for weapon bases that use
   `Primary.ReloadTime`. Changes are admin-only and last for the current server
   session; custom weapon logic may ignore these standard fields.
+- Select **Model Scale** to list up to 255 model-bearing entities currently on
+  the server, including players. Any connected player can set or reset an
+  entity's visible model scale from 0.1x to 5x; this does not change collision
+  bounds and lasts for the entity's current lifetime.
 
 Mounted files are opened read-only: foxpeek never changes mounted game content.
 A live run changes only the running client session; it does not update packed

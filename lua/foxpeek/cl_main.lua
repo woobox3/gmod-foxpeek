@@ -3,16 +3,17 @@ if SERVER then return end
 local Foxpeek = {}
 local THEME_PALETTES = {
 	dark = {
-		background = Color(14, 17, 23),
-		surface = Color(21, 26, 34),
-		surfaceRaised = Color(28, 34, 44),
-		border = Color(47, 57, 70),
+		background = Color(13, 13, 13),
+		surface = Color(21, 21, 21),
+		surfaceRaised = Color(30, 30, 30),
+		border = Color(48, 48, 48),
 		text = Color(226, 232, 240),
 		muted = Color(142, 153, 170),
 		accent = Color(100, 170, 255),
 		accentHover = Color(127, 188, 255),
-		hoverSurface = Color(39, 48, 61),
-		selectedSurface = Color(35, 54, 76),
+		accentText = Color(16, 16, 16),
+		hoverSurface = Color(39, 39, 39),
+		selectedSurface = Color(48, 48, 48),
 		success = Color(113, 211, 160),
 		warning = Color(241, 190, 101),
 		error = Color(255, 120, 120)
@@ -26,6 +27,7 @@ local THEME_PALETTES = {
 		muted = Color(100, 113, 130),
 		accent = Color(45, 112, 205),
 		accentHover = Color(65, 130, 220),
+		accentText = Color(255, 255, 255),
 		hoverSurface = Color(214, 224, 237),
 		selectedSurface = Color(203, 221, 245),
 		success = Color(35, 130, 82),
@@ -35,6 +37,10 @@ local THEME_PALETTES = {
 }
 local C = {}
 local themeConVar = CreateClientConVar("foxpeek_theme", "dark", true, false, "Foxpeek color theme (dark or light).")
+local languageConVar = CreateClientConVar("foxpeek_language", "en", true, false, "Foxpeek interface language.")
+local AVAILABLE_LANGUAGES = {
+	en = "English"
+}
 local ApplyOpenTheme
 
 local function SetTheme(name)
@@ -55,6 +61,7 @@ local MAX_FILE_SIZE = 512 * 1024
 local MAX_IMAGE_SIZE = 8 * 1024 * 1024
 local NEXTBOT_NET_MESSAGE = "foxpeek_nextbot_settings"
 local SWEP_NET_MESSAGE = "foxpeek_swep_settings"
+local MODEL_SCALE_NET_MESSAGE = "foxpeek_model_scale"
 local READABLE_EXTENSIONS = {
 	cfg = true,
 	csv = true,
@@ -165,7 +172,7 @@ local function MakeButton(parent, text, onClick, accent)
 	local button = vgui.Create("DButton", parent)
 	button:SetText(text)
 	button:SetFont("Foxpeek.Body")
-	SetThemeTextColor(button, accent and "background" or "text")
+	SetThemeTextColor(button, accent and "accentText" or "text")
 	button:SetCursor("hand")
 	button:SetTall(34)
 	button:DockMargin(0, 0, 8, 0)
@@ -177,6 +184,8 @@ local function MakeButton(parent, text, onClick, accent)
 			color = accent and C.accentHover or C.hoverSurface
 		end
 		draw.RoundedBox(6, 0, 0, width, height, color)
+		draw.SimpleText(self:GetText(), "Foxpeek.Body", width / 2, height / 2,
+			accent and C.accentText or C.text, TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
 	end
 	button.DoClick = onClick
 	return button
@@ -193,6 +202,13 @@ local function StyleScrollPanel(panel)
 	bar.btnGrip.Paint = function(self, width, height)
 		draw.RoundedBox(4, 1, 0, width - 2, height, self:IsHovered() and C.accent or C.border)
 	end
+end
+
+local function AnimatePanelIn(panel)
+	if not IsValid(panel) then return end
+	panel:SetAlpha(0)
+	panel:SetVisible(true)
+	panel:AlphaTo(255, 0.18, 0)
 end
 
 local function NormalizePath(path)
@@ -342,7 +358,7 @@ function Foxpeek.Open()
 	title:Dock(LEFT)
 	title:DockMargin(4, 0, 0, 0)
 	title:SetWide(190)
-	title:SetText("foxpeek v4.0")
+	title:SetText("foxpeek v0.4.1")
 	title:SetFont("Foxpeek.Title")
 	SetThemeTextColor(title, "text")
 
@@ -361,31 +377,47 @@ function Foxpeek.Open()
 	SetThemeTextColor(closeButton, "muted")
 	closeButton.Paint = function(self, width, height)
 		draw.RoundedBox(6, 0, 0, width, height, self:IsHovered() and C.surfaceRaised or C.surface)
+		draw.SimpleText("X", "Foxpeek.Title", width / 2, height / 2, C.muted,
+			TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
 	end
 	closeButton.DoClick = function() Foxpeek.Close() end
 
-	local pageButton = vgui.Create("DButton", header)
-	pageButton:Dock(RIGHT)
-	pageButton:DockMargin(0, 14, 8, 14)
-	pageButton:SetWide(132)
-	pageButton:SetText("NextBot Tuning")
-	pageButton:SetFont("Foxpeek.Small")
-	SetThemeTextColor(pageButton, "text")
-	pageButton.Paint = function(self, width, height)
-		draw.RoundedBox(6, 0, 0, width, height, self:IsHovered() and C.surfaceRaised or C.surface)
+	local navigation = vgui.Create("DPanel", frame)
+	navigation:Dock(TOP)
+	navigation:DockMargin(16, 0, 16, 10)
+	navigation:SetTall(38)
+	navigation.Paint = function(_, width, height)
+		draw.RoundedBox(7, 0, 0, width, height, C.surface)
 	end
 
-	local themeButton = vgui.Create("DButton", header)
-	themeButton:Dock(RIGHT)
-	themeButton:DockMargin(0, 14, 8, 14)
-	themeButton:SetWide(100)
-	themeButton:SetFont("Foxpeek.Small")
-	SetThemeTextColor(themeButton, "text")
-	themeButton.Paint = function(self, width, height)
-		draw.RoundedBox(6, 0, 0, width, height, self:IsHovered() and C.surfaceRaised or C.surface)
-	end
-	themeButton.DoClick = function()
-		RunConsoleCommand("foxpeek_theme", C.name == "dark" and "light" or "dark")
+	local activePage = "files"
+	local tabButtons = {}
+	for _, tab in ipairs({
+		{ page = "files", text = "Files" },
+		{ page = "nextbots", text = "NextBots" },
+		{ page = "sweps", text = "SWEPs" },
+		{ page = "modelscale", text = "Model Scale" },
+		{ page = "settings", text = "Settings" }
+	}) do
+		local currentTab = tab
+		local button = vgui.Create("DButton", navigation)
+		button:Dock(LEFT)
+		button:DockMargin(5, 4, 2, 4)
+		button:SetWide(math.floor(math.min(88, (frame:GetWide() - 67) / 5)))
+		button:SetText("")
+		button:SetCursor("hand")
+		button.Paint = function(self, width, height)
+			local selected = activePage == currentTab.page
+			if selected or self:IsHovered() then
+				draw.RoundedBox(5, 0, 0, width, height, selected and C.selectedSurface or C.hoverSurface)
+			end
+			draw.SimpleText(currentTab.text, "Foxpeek.Small", width / 2, height / 2,
+				selected and C.text or C.muted, TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
+			if selected then
+				draw.RoundedBox(2, 12, height - 3, width - 24, 2, C.accent)
+			end
+		end
+		tabButtons[currentTab.page] = button
 	end
 
 	local content = vgui.Create("DPanel", frame)
@@ -410,6 +442,121 @@ function Foxpeek.Open()
 	swepPage.Paint = function(_, width, height)
 		draw.RoundedBox(7, 0, 0, width, height, C.surface)
 	end
+
+	local modelScalePage = vgui.Create("DPanel", content)
+	modelScalePage:Dock(FILL)
+	modelScalePage:SetVisible(false)
+	modelScalePage.Paint = function(_, width, height)
+		draw.RoundedBox(7, 0, 0, width, height, C.surface)
+	end
+
+	local settingsPage = vgui.Create("DPanel", content)
+	settingsPage:Dock(FILL)
+	settingsPage:SetVisible(false)
+	settingsPage.Paint = function(_, width, height)
+		draw.RoundedBox(7, 0, 0, width, height, C.surface)
+	end
+
+	local settingsHeading = vgui.Create("DLabel", settingsPage)
+	settingsHeading:Dock(TOP)
+	settingsHeading:DockMargin(18, 16, 18, 4)
+	settingsHeading:SetTall(26)
+	settingsHeading:SetText("SETTINGS")
+	settingsHeading:SetFont("Foxpeek.Small")
+	SetThemeTextColor(settingsHeading, "muted")
+
+	local settingsCard = vgui.Create("DPanel", settingsPage)
+	settingsCard:Dock(TOP)
+	settingsCard:DockMargin(14, 8, 14, 0)
+	settingsCard:SetTall(210)
+	settingsCard.Paint = function(_, width, height)
+		draw.RoundedBox(6, 0, 0, width, height, C.background)
+	end
+
+	local appearanceHeading = vgui.Create("DLabel", settingsCard)
+	appearanceHeading:Dock(TOP)
+	appearanceHeading:DockMargin(14, 12, 14, 2)
+	appearanceHeading:SetTall(24)
+	appearanceHeading:SetText("Appearance")
+	appearanceHeading:SetFont("Foxpeek.Body")
+	SetThemeTextColor(appearanceHeading, "text")
+
+	local appearanceDescription = vgui.Create("DLabel", settingsCard)
+	appearanceDescription:Dock(TOP)
+	appearanceDescription:DockMargin(14, 0, 14, 8)
+	appearanceDescription:SetTall(20)
+	appearanceDescription:SetText("Choose the look that feels right.")
+	appearanceDescription:SetFont("Foxpeek.Small")
+	SetThemeTextColor(appearanceDescription, "muted")
+
+	local themeOptions = vgui.Create("DPanel", settingsCard)
+	themeOptions:Dock(TOP)
+	themeOptions:DockMargin(14, 0, 14, 12)
+	themeOptions:SetTall(34)
+	themeOptions.Paint = nil
+
+	local function AddThemeOption(label, theme)
+		local button = MakeButton(themeOptions, label, function()
+			RunConsoleCommand("foxpeek_theme", theme)
+		end)
+		button:Dock(LEFT)
+		button:SetWide(92)
+		button:DockMargin(0, 0, 8, 0)
+		button.Paint = function(self, width, height)
+			local selected = C.name == theme
+			draw.RoundedBox(6, 0, 0, width, height,
+				selected and C.selectedSurface or self:IsHovered() and C.hoverSurface or C.surfaceRaised)
+			if selected then
+				surface.SetDrawColor(C.accent)
+				surface.DrawOutlinedRect(0, 0, width, height, 1)
+			end
+			draw.SimpleText(label, "Foxpeek.Small", width / 2, height / 2, C.text,
+				TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
+		end
+		return button
+	end
+
+	AddThemeOption("Dark", "dark")
+	AddThemeOption("Light", "light")
+
+	local languageHeading = vgui.Create("DLabel", settingsCard)
+	languageHeading:Dock(TOP)
+	languageHeading:DockMargin(14, 0, 14, 2)
+	languageHeading:SetTall(22)
+	languageHeading:SetText("Language")
+	languageHeading:SetFont("Foxpeek.Body")
+	SetThemeTextColor(languageHeading, "text")
+
+	local languageChoice = vgui.Create("DComboBox", settingsCard)
+	languageChoice:Dock(TOP)
+	languageChoice:DockMargin(14, 0, 14, 4)
+	languageChoice:SetTall(30)
+	languageChoice:SetSortItems(false)
+	local currentLanguage = languageConVar:GetString()
+	if not AVAILABLE_LANGUAGES[currentLanguage] then currentLanguage = "en" end
+	languageChoice:SetValue(AVAILABLE_LANGUAGES[currentLanguage])
+	for code, label in pairs(AVAILABLE_LANGUAGES) do
+		languageChoice:AddChoice(label, code, code == currentLanguage)
+	end
+	SetThemeTextColor(languageChoice, "text")
+	languageChoice.Paint = function(self, width, height)
+		draw.RoundedBox(5, 0, 0, width, height, C.surfaceRaised)
+		draw.SimpleText(self:GetValue(), "Foxpeek.Small", 10, height / 2, C.text,
+			TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
+		draw.SimpleText("v", "Foxpeek.Small", width - 12, height / 2, C.muted,
+			TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
+	end
+	languageChoice.OnSelect = function(_, _, _, value)
+		if value then RunConsoleCommand("foxpeek_language", value) end
+	end
+
+	local languageNote = vgui.Create("DLabel", settingsCard)
+	languageNote:Dock(TOP)
+	languageNote:DockMargin(14, 0, 14, 8)
+	languageNote:SetTall(18)
+	languageNote:SetText("English is currently the only available language.")
+	languageNote:SetFont("Foxpeek.Small")
+	SetThemeTextColor(languageNote, "muted")
 
 	local browser = vgui.Create("DPanel", filesPage)
 	browser:Dock(LEFT)
@@ -1069,6 +1216,178 @@ body { color:var(--editor-text); font:14px/19px "Roboto Mono","Courier New",mono
 	end)
 	resetSWEPButton:Dock(LEFT)
 
+	local modelScaleHeading = vgui.Create("DLabel", modelScalePage)
+	modelScaleHeading:Dock(TOP)
+	modelScaleHeading:DockMargin(14, 12, 14, 4)
+	modelScaleHeading:SetTall(24)
+	modelScaleHeading:SetText("SERVER MODEL SCALE")
+	modelScaleHeading:SetFont("Foxpeek.Small")
+	SetThemeTextColor(modelScaleHeading, "muted")
+
+	local modelScaleInfo = vgui.Create("DLabel", modelScalePage)
+	modelScaleInfo:Dock(TOP)
+	modelScaleInfo:DockMargin(14, 0, 14, 8)
+	modelScaleInfo:SetTall(44)
+	modelScaleInfo:SetWrap(true)
+	modelScaleInfo:SetText("Change the visible model size of entities on this server, including players. Changes do not resize collision bounds and can be used by any connected player.")
+	modelScaleInfo:SetFont("Foxpeek.Small")
+	SetThemeTextColor(modelScaleInfo, "warning")
+
+	local modelScaleStatus = vgui.Create("DLabel", modelScalePage)
+	modelScaleStatus:Dock(BOTTOM)
+	modelScaleStatus:DockMargin(14, 4, 14, 12)
+	modelScaleStatus:SetTall(20)
+	modelScaleStatus:SetFont("Foxpeek.Small")
+	modelScaleStatus:SetText("Open this page to request the server's model entity list.")
+	SetThemeTextColor(modelScaleStatus, "muted")
+
+	local modelScaleList = vgui.Create("DListView", modelScalePage)
+	modelScaleList:Dock(LEFT)
+	modelScaleList:DockMargin(12, 0, 10, 8)
+	modelScaleList:SetWide(390)
+	modelScaleList.Paint = function(_, width, height)
+		draw.RoundedBox(5, 0, 0, width, height, C.background)
+	end
+	modelScaleList:AddColumn("ID"):SetFixedWidth(48)
+	modelScaleList:AddColumn("Entity")
+	modelScaleList:AddColumn("Model")
+
+	local modelScaleControls = vgui.Create("DPanel", modelScalePage)
+	modelScaleControls:Dock(FILL)
+	modelScaleControls:DockMargin(0, 0, 14, 8)
+	modelScaleControls.Paint = function(_, width, height)
+		draw.RoundedBox(5, 0, 0, width, height, C.background)
+	end
+
+	local selectedModelLabel = vgui.Create("DLabel", modelScaleControls)
+	selectedModelLabel:Dock(TOP)
+	selectedModelLabel:DockMargin(12, 10, 12, 8)
+	selectedModelLabel:SetTall(36)
+	selectedModelLabel:SetWrap(true)
+	selectedModelLabel:SetText("Select a model entity")
+	selectedModelLabel:SetFont("Foxpeek.Body")
+	SetThemeTextColor(selectedModelLabel, "text")
+
+	local modelScaleSlider = vgui.Create("DNumSlider", modelScaleControls)
+	modelScaleSlider:Dock(TOP)
+	modelScaleSlider:DockMargin(10, 0, 10, 0)
+	modelScaleSlider:SetText("Visual model scale")
+	modelScaleSlider:SetMin(0.1)
+	modelScaleSlider:SetMax(5)
+	modelScaleSlider:SetDecimals(2)
+	modelScaleSlider:SetValue(1)
+	StyleNumberSlider(modelScaleSlider)
+
+	local modelScaleButtons = vgui.Create("DPanel", modelScaleControls)
+	modelScaleButtons:Dock(TOP)
+	modelScaleButtons:DockMargin(12, 6, 4, 6)
+	modelScaleButtons:SetTall(34)
+	modelScaleButtons.Paint = nil
+
+	local selectedModel
+	local function SendModelScaleMessage(action, entityIndex, scale)
+		if (util.NetworkStringToID(MODEL_SCALE_NET_MESSAGE) or 0) == 0 then
+			SetStatus(modelScaleStatus, "Foxpeek model scaling is not installed on this server.", C.error)
+			return false
+		end
+		net.Start(MODEL_SCALE_NET_MESSAGE)
+		net.WriteUInt(action, 3)
+		if entityIndex then
+			net.WriteUInt(entityIndex, 16)
+		end
+		if scale ~= nil then
+			net.WriteFloat(scale)
+		end
+		net.SendToServer()
+		return true
+	end
+
+	local function RefreshModelEntities()
+		SetStatus(modelScaleStatus, "Requesting model entities from the server...", C.muted)
+		SendModelScaleMessage(0)
+	end
+
+	MakeButton(modelScaleButtons, "Refresh", RefreshModelEntities):Dock(LEFT)
+	local applyModelScaleButton = MakeButton(modelScaleButtons, "Apply", function()
+		if not selectedModel then
+			SetStatus(modelScaleStatus, "Select a model entity first.", C.warning)
+			return
+		end
+		if SendModelScaleMessage(1, selectedModel.index, modelScaleSlider:GetValue()) then
+			SetStatus(modelScaleStatus, "Sending model scale to the server...", C.muted)
+		end
+	end, true)
+	applyModelScaleButton:Dock(LEFT)
+	local resetModelScaleButton = MakeButton(modelScaleButtons, "Reset", function()
+		if not selectedModel then
+			SetStatus(modelScaleStatus, "Select a model entity first.", C.warning)
+			return
+		end
+		if SendModelScaleMessage(2, selectedModel.index) then
+			SetStatus(modelScaleStatus, "Restoring the original model scale...", C.muted)
+		end
+	end)
+	resetModelScaleButton:Dock(LEFT)
+	applyModelScaleButton:SetEnabled(false)
+	resetModelScaleButton:SetEnabled(false)
+
+	local modelEntityRows = {}
+	modelScaleList.OnRowSelected = function(_, _, row)
+		local modelEntity = modelEntityRows[tonumber(row:GetColumnText(1))]
+		if not modelEntity then return end
+		selectedModel = modelEntity
+		selectedModelLabel:SetText(modelEntity.name .. "  (ID " .. modelEntity.index .. ")")
+		modelScaleSlider:SetValue(modelEntity.scale)
+		applyModelScaleButton:SetEnabled(true)
+		resetModelScaleButton:SetEnabled(true)
+	end
+
+	net.Receive(MODEL_SCALE_NET_MESSAGE, function()
+		if not IsValid(modelScaleList) then return end
+		local response = net.ReadUInt(3)
+		if response == 3 then
+			local count = net.ReadUInt(8)
+			local truncated = net.ReadBool()
+			modelScaleList:Clear()
+			modelEntityRows = {}
+			selectedModel = nil
+			selectedModelLabel:SetText("Select a model entity")
+			applyModelScaleButton:SetEnabled(false)
+			resetModelScaleButton:SetEnabled(false)
+			for _ = 1, count do
+				local modelEntity = {
+					index = net.ReadUInt(16),
+					class = net.ReadString(),
+					name = net.ReadString(),
+					model = net.ReadString()
+				}
+				modelEntity.isPlayer = net.ReadBool()
+				modelEntity.scale = net.ReadFloat()
+				modelEntityRows[modelEntity.index] = modelEntity
+				local row = modelScaleList:AddLine(
+					modelEntity.index,
+					modelEntity.isPlayer and (modelEntity.name .. " (player)") or modelEntity.name,
+					modelEntity.model
+				)
+				row.Paint = function(self, width, height)
+					local color = self:IsLineSelected() and C.selectedSurface
+						or self:IsHovered() and C.surfaceRaised
+						or C.background
+					draw.RoundedBox(3, 0, 0, width, height, color)
+				end
+			end
+			local message = count == 0 and "No model entities were found."
+				or truncated and "Showing the first 255 model entities."
+				or "Select an entity to adjust its visual scale."
+			SetStatus(modelScaleStatus, message, C.muted)
+		elseif response == 4 then
+			local success = net.ReadBool()
+			local message = net.ReadString()
+			SetStatus(modelScaleStatus, message, success and C.success or C.error)
+			if success then RefreshModelEntities() end
+		end
+	end)
+
 	net.Receive(SWEP_NET_MESSAGE, function()
 		if not IsValid(swepList) then return end
 		local response = net.ReadUInt(3)
@@ -1114,32 +1433,31 @@ body { color:var(--editor-text); font:14px/19px "Roboto Mono","Courier New",mono
 		end
 	end)
 
-	local activePage = "files"
 	local function SetPage(page)
+		if page == activePage then return end
 		activePage = page
 		filesPage:SetVisible(page == "files")
 		nextbotPage:SetVisible(page == "nextbots")
 		swepPage:SetVisible(page == "sweps")
-		pageButton:SetText(page == "files" and "NextBot Tuning"
-			or page == "nextbots" and "SWEP Tuning"
-			or "File Browser")
+		modelScalePage:SetVisible(page == "modelscale")
+		settingsPage:SetVisible(page == "settings")
+		AnimatePanelIn(page == "files" and filesPage
+			or page == "nextbots" and nextbotPage
+			or page == "sweps" and swepPage
+			or page == "modelscale" and modelScalePage
+			or settingsPage)
 		if page == "nextbots" then RefreshNextBots() end
 		if page == "sweps" then RefreshSWEPs() end
+		if page == "modelscale" then RefreshModelEntities() end
 	end
-	pageButton.DoClick = function()
-		if activePage == "files" then
-			SetPage("nextbots")
-		elseif activePage == "nextbots" then
-			SetPage("sweps")
-		else
-			SetPage("files")
-		end
+	for page, button in pairs(tabButtons) do
+		local currentPage = page
+		button.DoClick = function() SetPage(currentPage) end
 	end
 
 	ApplyOpenTheme = function()
 		if not IsValid(frame) then return end
 		ApplyThemeColors(frame)
-		themeButton:SetText("Theme: " .. (C.name == "dark" and "Dark" or "Light"))
 		if IsValid(search) then search:SetCursorColor(C.accent) end
 		UpdateEditorTheme()
 		UpdateImagePreview()
@@ -1318,6 +1636,7 @@ body { color:var(--editor-text); font:14px/19px "Roboto Mono","Courier New",mono
 			resetButton:SetEnabled(false)
 			warning:SetVisible(false)
 			editor:SetVisible(false)
+			AnimatePanelIn(editorWrap)
 			UpdateImagePreview()
 			imagePreview:SetVisible(true)
 			SetStatus(status, "Viewing a mounted image. It is not modified on disk.", C.muted)
@@ -1328,6 +1647,7 @@ body { color:var(--editor-text); font:14px/19px "Roboto Mono","Courier New",mono
 		imagePreview:SetVisible(false)
 		imagePreviewSource = nil
 		editor:SetVisible(true)
+		AnimatePanelIn(editorWrap)
 		warning:SetVisible(true)
 		selectedPath = entry.path
 		originalText = contents

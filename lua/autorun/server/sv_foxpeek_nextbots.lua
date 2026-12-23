@@ -2,14 +2,18 @@ if CLIENT then return end
 
 local NET_MESSAGE = "foxpeek_nextbot_settings"
 local SWEP_NET_MESSAGE = "foxpeek_swep_settings"
+local MODEL_SCALE_NET_MESSAGE = "foxpeek_model_scale"
 local MAX_LISTED_NEXTBOTS = 255
 local MAX_LISTED_SWEP_CLASSES = 255
+local MAX_LISTED_MODEL_ENTITIES = 255
 local overrides = setmetatable({}, { __mode = "k" })
 local swepOverrides = {}
 local swepOriginals = setmetatable({}, { __mode = "k" })
+local modelScaleOriginals = setmetatable({}, { __mode = "k" })
 
 util.AddNetworkString(NET_MESSAGE)
 util.AddNetworkString(SWEP_NET_MESSAGE)
+util.AddNetworkString(MODEL_SCALE_NET_MESSAGE)
 
 local function IsAuthorized(player)
 	return IsValid(player) and (player:IsAdmin() or game.SinglePlayer())
@@ -62,6 +66,97 @@ end
 local function IsFiniteNumber(value)
 	return isnumber(value) and value == value and value ~= math.huge and value ~= -math.huge
 end
+
+local function IsModelEntity(entity)
+	return IsValid(entity) and not entity:IsWorld()
+		and isfunction(entity.GetModel) and isfunction(entity.GetModelScale)
+		and isfunction(entity.SetModelScale) and isstring(entity:GetModel())
+		and entity:GetModel() ~= ""
+end
+
+local function SendModelScaleStatus(player, success, message)
+	net.Start(MODEL_SCALE_NET_MESSAGE)
+	net.WriteUInt(4, 3)
+	net.WriteBool(success)
+	net.WriteString(message)
+	net.Send(player)
+end
+
+local function SendModelEntityList(player)
+	local entities = {}
+	for _, entity in ipairs(ents.GetAll()) do
+		if IsModelEntity(entity) then
+			entities[#entities + 1] = entity
+		end
+	end
+	table.sort(entities, function(left, right)
+		return left:EntIndex() < right:EntIndex()
+	end)
+
+	local count = math.min(#entities, MAX_LISTED_MODEL_ENTITIES)
+	net.Start(MODEL_SCALE_NET_MESSAGE)
+	net.WriteUInt(3, 3)
+	net.WriteUInt(count, 8)
+	net.WriteBool(#entities > count)
+	for index = 1, count do
+		local entity = entities[index]
+		local class = entity:GetClass() or "unknown"
+		local name = entity:IsPlayer() and entity:Nick() or class
+		local scale = entity:GetModelScale()
+		net.WriteUInt(entity:EntIndex(), 16)
+		net.WriteString(class)
+		net.WriteString(name)
+		net.WriteString(entity:GetModel())
+		net.WriteBool(entity:IsPlayer())
+		net.WriteFloat(IsFiniteNumber(scale) and scale or 1)
+	end
+	net.Send(player)
+end
+
+net.Receive(MODEL_SCALE_NET_MESSAGE, function(_, player)
+	if not IsValid(player) then return end
+
+	local action = net.ReadUInt(3)
+	if action == 0 then
+		SendModelEntityList(player)
+		return
+	end
+	if action ~= 1 and action ~= 2 then return end
+
+	local entityIndex = net.ReadUInt(16)
+	local scale
+	if action == 1 then scale = net.ReadFloat() end
+
+	local entity = Entity(entityIndex)
+	if not IsModelEntity(entity) then
+		SendModelScaleStatus(player, false, "That model entity is no longer available.")
+		return
+	end
+
+	if action == 2 then
+		local originalScale = modelScaleOriginals[entity]
+		if originalScale == nil then
+			SendModelScaleStatus(player, false, "This entity has no FoxPeek scale to reset.")
+			return
+		end
+		entity:SetModelScale(originalScale, 0)
+		modelScaleOriginals[entity] = nil
+		SendModelScaleStatus(player, true, "Restored " .. entity:GetClass() .. "'s original model scale.")
+		return
+	end
+
+	if not IsFiniteNumber(scale) or scale < 0.1 or scale > 5 then
+		SendModelScaleStatus(player, false, "Model scale must be between 0.1 and 5.")
+		return
+	end
+
+	if modelScaleOriginals[entity] == nil then
+		local originalScale = entity:GetModelScale()
+		modelScaleOriginals[entity] = IsFiniteNumber(originalScale) and originalScale or 1
+	end
+	entity:SetModelScale(scale, 0)
+	SendModelScaleStatus(player, true, "Applied model scale to " .. entity:GetClass() .. ".")
+end)
 
 local function GetSWEPStats(class)
 	local definition = weapons.Get(class)
