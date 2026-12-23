@@ -1,3 +1,5 @@
+THIS IS A TINKERING DEVELOPERS TOY NOT A SERIOUS TOOL! (yet)
+DO NOT USE THIS FOR MALICIOUS PURPOSES
 # foxpeek
 
 > **Developer warning — experimental v0.3.3 build.** Run Live executes Lua
@@ -5,7 +7,7 @@
 > server entities, so use it only on servers you control.
 
 <p align="center">
-  <img src="./Screenshot%202026-12-23%20140547.png" alt="foxpeek logo" width="100%">
+  <img src="./foxpeek%20banner" alt="foxpeek logo" width="100%">
 </p>
 
 foxpeek v0.3.3 is a Garry's Mod addon for browsing mounted game files and
