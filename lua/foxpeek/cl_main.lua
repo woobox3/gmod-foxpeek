@@ -15,6 +15,7 @@ local C = {
 }
 
 local MAX_FILE_SIZE = 512 * 1024
+local MAX_IMAGE_SIZE = 8 * 1024 * 1024
 local READABLE_EXTENSIONS = {
 	cfg = true,
 	csv = true,
@@ -27,9 +28,18 @@ local READABLE_EXTENSIONS = {
 	md = true,
 	text = true,
 	txt = true,
+	vdf = true,
 	xml = true,
 	yaml = true,
 	yml = true
+}
+local IMAGE_MIME_TYPES = {
+	bmp = "image/bmp",
+	gif = "image/gif",
+	jpeg = "image/jpeg",
+	jpg = "image/jpeg",
+	png = "image/png",
+	webp = "image/webp"
 }
 
 surface.CreateFont("Foxpeek.Title", {
@@ -112,6 +122,41 @@ local function IsReadableTextFile(path)
 	return extension and READABLE_EXTENSIONS[string.lower(extension)] == true
 end
 
+local function GetImageThumbnail(path)
+	local extension = string.lower(string.GetExtensionFromFilename(path) or "")
+	if not IMAGE_MIME_TYPES[extension] then return nil end
+
+	local lowerPath = string.lower(path)
+	local materialsStart = string.find(lowerPath, "materials/", 1, true)
+	if not materialsStart then return nil end
+
+	local materialPath = string.sub(path, materialsStart + #"materials/")
+	if materialPath == "" or not file.Exists("materials/" .. materialPath, "GAME") then
+		return nil
+	end
+
+	local size = file.Size(path, "GAME")
+	if size and size > MAX_IMAGE_SIZE then return nil end
+
+	local material = Material(materialPath, "smooth")
+	if material:IsError() then return nil end
+	return material
+end
+
+local function GetLogoMaterialPath()
+	local path = "foxpeek/icon.png"
+	if not file.Exists("materials/" .. path, "GAME") then
+		return "icon16/application.png"
+	end
+
+	local material = Material(path, "smooth")
+	if material:IsError() then
+		return "icon16/application.png"
+	end
+
+	return path
+end
+
 local function IsLuaFile(path)
 	return string.lower(string.GetExtensionFromFilename(path) or "") == "lua"
 end
@@ -174,10 +219,18 @@ function Foxpeek.Open()
 		draw.RoundedBox(7, 0, 0, width, height, C.surface)
 	end
 
+	local logo = vgui.Create("DImage", header)
+	logo:Dock(LEFT)
+	logo:DockMargin(12, 9, 8, 9)
+	logo:SetWide(46)
+	logo:SetMaterial(Material(GetLogoMaterialPath(), "smooth"))
+	logo:SetKeepAspect(true)
+	logo:SetMouseInputEnabled(false)
+
 	local title = vgui.Create("DLabel", header)
 	title:Dock(LEFT)
-	title:DockMargin(16, 0, 0, 0)
-	title:SetWide(230)
+	title:DockMargin(4, 0, 0, 0)
+	title:SetWide(190)
 	title:SetText("foxpeek")
 	title:SetFont("Foxpeek.Title")
 	title:SetTextColor(C.text)
@@ -239,6 +292,7 @@ function Foxpeek.Open()
 	local list
 	local search
 	local editor
+	local imagePreview
 	local runButton
 	local resetButton
 
@@ -393,6 +447,10 @@ function Foxpeek.Open()
 	editor = vgui.Create("DHTML", editorWrap)
 	editor:Dock(FILL)
 	editor:SetAllowLua(false)
+	imagePreview = vgui.Create("DHTML", editorWrap)
+	imagePreview:Dock(FILL)
+	imagePreview:SetAllowLua(false)
+	imagePreview:SetVisible(false)
 	editor.OnDocumentReady = function(self)
 		editorReady = true
 		self:AddFunction("foxpeek", "runLive", function(source)
@@ -401,7 +459,7 @@ function Foxpeek.Open()
 		end)
 		if originalText ~= nil then SendEditorText(originalText) end
 		runButton:SetEnabled(selectedPath ~= nil and IsLuaFile(selectedPath))
-		resetButton:SetEnabled(selectedPath ~= nil)
+		resetButton:SetEnabled(originalText ~= nil)
 	end
 	editor:SetHTML([[
 <!doctype html>
@@ -527,8 +585,22 @@ body { color:#e2e8f0; font:14px/19px "Roboto Mono","Courier New",monospace; }
 				local background = self:IsHovered() and C.surfaceRaised or C.surface
 				if selectedPath == currentEntry.path then background = Color(35, 54, 76) end
 				draw.RoundedBox(5, 0, 0, width, height, background)
-				draw.SimpleText(currentEntry.directory and ">" or "-", "Foxpeek.Body", 10, height / 2, currentEntry.directory and C.accent or C.muted, TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
-				draw.SimpleText(currentEntry.name, "Foxpeek.Body", 28, height / 2, C.text, TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
+				if not currentEntry.thumbnail then
+					local marker = currentEntry.directory and ">" or "-"
+					local markerColor = currentEntry.directory and C.accent or C.muted
+					draw.SimpleText(marker, "Foxpeek.Body", 10, height / 2, markerColor, TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
+				end
+				local textOffset = currentEntry.thumbnail and 42 or 28
+				draw.SimpleText(currentEntry.name, "Foxpeek.Body", textOffset, height / 2, C.text, TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
+			end
+			if currentEntry.thumbnail then
+				local thumbnail = vgui.Create("DImage", row)
+				thumbnail:SetMaterial(currentEntry.thumbnail)
+				thumbnail:SetSize(28, 28)
+				thumbnail:SetPos(3, 3)
+				thumbnail:SetMouseInputEnabled(false)
+				thumbnail:SetKeyboardInputEnabled(false)
+				thumbnail:SetTooltip(currentEntry.name)
 			end
 			row.DoClick = function()
 				if currentEntry.directory then
@@ -553,7 +625,12 @@ body { color:#e2e8f0; font:14px/19px "Roboto Mono","Courier New",monospace; }
 		for _, name in ipairs(files or {}) do
 			local childPath = NormalizePath(JoinPath(path, name))
 			if childPath then
-				entries[#entries + 1] = { name = name, path = childPath, directory = false }
+				entries[#entries + 1] = {
+					name = name,
+					path = childPath,
+					directory = false,
+					thumbnail = GetImageThumbnail(childPath)
+				}
 			end
 		end
 		table.sort(entries, function(left, right)
@@ -564,14 +641,20 @@ body { color:#e2e8f0; font:14px/19px "Roboto Mono","Courier New",monospace; }
 	end
 
 	openFile = function(entry)
-		if not IsReadableTextFile(entry.path) then
-			SetStatus(status, "This file type is not enabled for text viewing.", C.warning)
+		local extension = string.lower(string.GetExtensionFromFilename(entry.path) or "")
+		local imageMimeType = IMAGE_MIME_TYPES[extension]
+		local isTextFile = IsReadableTextFile(entry.path)
+		if not isTextFile and not imageMimeType then
+			SetStatus(status, "This file type is not enabled for preview.", C.warning)
 			return
 		end
 
 		local size = file.Size(entry.path, "GAME")
-		if size and size > MAX_FILE_SIZE then
-			SetStatus(status, "File is larger than the 512 KiB preview limit.", C.warning)
+		local sizeLimit = imageMimeType and MAX_IMAGE_SIZE or MAX_FILE_SIZE
+		if size and size > sizeLimit then
+			SetStatus(status, imageMimeType
+				and "Image is larger than the 8 MiB preview limit."
+				or "File is larger than the 512 KiB text preview limit.", C.warning)
 			return
 		end
 
@@ -581,6 +664,39 @@ body { color:#e2e8f0; font:14px/19px "Roboto Mono","Courier New",monospace; }
 			return
 		end
 
+		if imageMimeType then
+			local encodedImage = util.Base64Encode(contents, true)
+			if not encodedImage then
+				SetStatus(status, "Could not prepare this image for preview.", C.error)
+				return
+			end
+
+			selectedPath = entry.path
+			originalText = nil
+			fileLabel:SetText(entry.path)
+			runButton:SetEnabled(false)
+			resetButton:SetEnabled(false)
+			warning:SetVisible(false)
+			editor:SetVisible(false)
+			imagePreview:SetHTML([[
+<!doctype html>
+<html><head><meta charset="utf-8"><style>
+* { box-sizing: border-box; }
+html, body { width:100%; height:100%; margin:0; overflow:hidden; background:#0e1117; }
+body { display:flex; align-items:center; justify-content:center; }
+img { display:block; max-width:100%; max-height:100%; object-fit:contain; }
+</style></head>
+<body><img alt="Mounted image" src="data:]] .. imageMimeType .. [[;base64,]] .. encodedImage .. [["></body></html>
+]])
+			imagePreview:SetVisible(true)
+			SetStatus(status, "Viewing a mounted image. It is not modified on disk.", C.muted)
+			RenderEntries()
+			return
+		end
+
+		imagePreview:SetVisible(false)
+		editor:SetVisible(true)
+		warning:SetVisible(true)
 		selectedPath = entry.path
 		originalText = contents
 		fileLabel:SetText(entry.path)
@@ -619,23 +735,26 @@ local function AddContextMenuButton()
 	if not IsValid(button) or button:GetParent() ~= contextMenu then
 		button = vgui.Create("DButton", contextMenu)
 		Foxpeek.ContextMenuButton = button
-		button:SetText("Open foxpeek")
-		button:SetFont("Foxpeek.Body")
-		button:SetTextColor(C.text)
+		button:SetText("")
 		button:SetCursor("hand")
-		button.DoClick = Foxpeek.Open
+		button:SetTooltip("Toggle FoxPeek")
+		button.DoClick = Foxpeek.Toggle
 		button.Paint = function(self, width, height)
 			local color = self:IsHovered() and Color(39, 48, 61) or C.surfaceRaised
 			draw.RoundedBox(6, 0, 0, width, height, color)
 			surface.SetDrawColor(C.border)
 			surface.DrawOutlinedRect(0, 0, width, height, 1)
+			surface.SetMaterial(self.LogoMaterial)
+			surface.SetDrawColor(255, 255, 255)
+			surface.DrawTexturedRect(5, 5, width - 10, height - 10)
 		end
 	end
 
-	button:SetSize(160, 34)
+	button.LogoMaterial = Material(GetLogoMaterialPath(), "smooth")
+	button:SetSize(48, 48)
 	button:SetPos(
-		math.max(8, contextMenu:GetWide() - 168),
-		math.max(8, contextMenu:GetTall() - 42)
+		math.max(8, contextMenu:GetWide() - 56),
+		math.max(8, contextMenu:GetTall() - 56)
 	)
 end
 
@@ -645,20 +764,6 @@ end)
 
 local spawnmenuContentPanel
 local spawnmenuListNode
-
-local function GetSpawnmenuIconPath()
-	local path = "foxpeek/icon.png"
-	if not file.Exists("materials/" .. path, "GAME") then
-		return "icon16/application.png"
-	end
-
-	local material = Material(path, "smooth")
-	if material:IsError() then
-		return "icon16/application.png"
-	end
-
-	return path
-end
 
 local function AddSpawnmenuEntry(contentPanel, spawnlistRoot)
 	if not IsValid(contentPanel) or not IsValid(spawnlistRoot) then return end
@@ -683,7 +788,7 @@ local function AddSpawnmenuEntry(contentPanel, spawnlistRoot)
 
 	if IsValid(addonsNode.FoxpeekNode) then return end
 
-	local entry = addonsNode:AddNode("FoxPeek", GetSpawnmenuIconPath())
+	local entry = addonsNode:AddNode("FoxPeek", GetLogoMaterialPath())
 	addonsNode.FoxpeekNode = entry
 	entry.DoClick = Foxpeek.Open
 end

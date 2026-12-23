@@ -43,8 +43,8 @@ Workshop subscription is required.
    `materials\foxpeek\icon.png`. When making a ZIP or Workshop `.gma`, include
    the `materials` folder alongside `lua` so Garry's Mod mounts the icon.
 6. Start or restart Garry's Mod. Hold **C** to open the Context Menu, then
-   click **Open foxpeek**. You can also open the developer console with `~` and
-   run:
+   click the FoxPeek logo button. You can also open the developer console with
+   `~` and run:
 
    ```text
    foxpeek_toggle
@@ -65,10 +65,14 @@ the game.
   **FoxPeek** to open the browser. The provided square icon appears beside the
   entry. If the icon is missing or not mounted, the entry uses Garry's Mod's
   built-in application icon instead.
-- Hold **C** to open the Context Menu and click **Open foxpeek**. Alternatively,
-  run `foxpeek_toggle` in the client console to open or close the browser.
-- Browse `addons`, `lua`, or `gamemodes`, then select a readable text file.
-  Search filters the current folder. Files larger than 512 KiB are not opened.
+- Hold **C** to open the Context Menu and click the FoxPeek logo button.
+  Alternatively, run `foxpeek_toggle` in the client console to open or close
+  the browser.
+- Browse `addons`, `lua`, or `gamemodes`. FoxPeek previews readable text files,
+  including `.vdf`, up to 512 KiB, and PNG, JPG/JPEG, GIF, BMP, and WebP images
+  up to 8 MiB. Images in mounted `materials/` folders show thumbnails in the
+  list; click a supported image to view it large in the preview pane. Search
+  filters the current folder.
 - Edit a Lua file in the editor and select **Run Live** to execute the buffer
   on your client.
 - The editor has a synchronized line-number gutter and lightweight Lua syntax
