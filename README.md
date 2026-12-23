@@ -3,7 +3,29 @@
 <p align="center">
   <img src="Screenshot%202026-12-23%20140547.png" alt="foxpeek logo" width="100%">
 </p>
+# foxpeek
 
+A client-side Garry's Mod (`GLua`) tool for browsing readable addon/game files in-game and testing client Lua snippets live during a session.
+
+## What It Does
+- **In-Game File Browser:** Browse mounted paths/folders and read text or Lua files using `file.Find` and `file.Read` inside a dark Derma UI.
+- **Live Client Lua Execution:** Edit client-side Lua snippets in the editor and run them in memory during the current session via `RunString` (wrapped safely so syntax or runtime mistakes don't lock up the UI).
+- **Spawnmenu Integration:** Adds a **FoxPeek** entry to the Spawnmenu (`Q` menu) content sidebar/list alongside a toggle command so you can open it easily without cluttering your screen when closed.
+
+## Important Limitations (How GMod Works)
+- **Session-only in memory:** Live edits run in client memory for the current session—they do not permanently rewrite packed `.gma` Workshop addons on disk.
+- **Client vs. Server:** Client-side `RunString` only affects what runs on your client. Server-side logic, entities, and server rules are controlled by the server.
+- **Hot-reloading quirks:** Re-running scripts mid-session can duplicate hooks or leave previous values/state in memory; restarting the map or reloading is often cleaner when testing bigger changes.
+- **Multiplayer rules:** Always follow server rules and permissions when playing on multiplayer servers.
+
+## Installation
+1. Place the addon folder (e.g., `foxpeek/`) inside `garrysmod/addons/`.
+2. Add your square icon image under `materials/` (if using a custom icon) and include a safe fallback so missing materials don't cause errors.
+3. Launch Garry's Mod (testing in single-player or a local listen server is recommended first).
+
+## Usage
+- Open **FoxPeek** from the Spawnmenu (`Q` menu) content list or via its console/chat command (such as `foxpeek_toggle`).
+- Pick a readable file to inspect, make tweaks in the editor, and test carefully.
 foxpeek is a client-side Garry's Mod addon for browsing mounted game files and
 testing small GLua edits in a dark Derma window.
 
