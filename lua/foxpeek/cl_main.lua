@@ -542,7 +542,7 @@ body { color:#e2e8f0; font:14px/19px "Roboto Mono","Courier New",monospace; }
 
 	refreshList = function()
 		pathLabel:SetText(path == "" and "GAME /" or "GAME /" .. path)
-		local folders, files = file.Find((path == "" and "*" or path .. "/*"), "GAME")
+		local files, folders = file.Find((path == "" and "*" or path .. "/*"), "GAME")
 		entries = {}
 		for _, folder in ipairs(folders or {}) do
 			local childPath = NormalizePath(JoinPath(path, folder))
