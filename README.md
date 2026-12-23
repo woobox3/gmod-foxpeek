@@ -34,11 +34,14 @@ Workshop subscription is required.
    ```text
    garrysmod\addons\foxpeek\lua\autorun\client\cl_foxpeek.lua
    garrysmod\addons\foxpeek\lua\foxpeek\cl_main.lua
+   garrysmod\addons\foxpeek\materials\foxpeek\icon.png
    ```
 
    Avoid an extra nested folder such as
    `addons\foxpeek\gmod-foxpeek-main\lua`; the `lua` directory must be directly
-   inside `addons\foxpeek`.
+   inside `addons\foxpeek`. The square FoxPeek icon belongs at
+   `materials\foxpeek\icon.png`. When making a ZIP or Workshop `.gma`, include
+   the `materials` folder alongside `lua` so Garry's Mod mounts the icon.
 6. Start or restart Garry's Mod. Hold **C** to open the Context Menu, then
    click **Open foxpeek**. You can also open the developer console with `~` and
    run:
@@ -58,6 +61,10 @@ the game.
 
 ## Use
 
+- Open the **Q** Spawnmenu, select **Content** > **Addons**, then click
+  **FoxPeek** to open the browser. The provided square icon appears beside the
+  entry. If the icon is missing or not mounted, the entry uses Garry's Mod's
+  built-in application icon instead.
 - Hold **C** to open the Context Menu and click **Open foxpeek**. Alternatively,
   run `foxpeek_toggle` in the client console to open or close the browser.
 - Browse `addons`, `lua`, or `gamemodes`, then select a readable text file.

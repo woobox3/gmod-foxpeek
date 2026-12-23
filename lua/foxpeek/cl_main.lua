@@ -642,5 +642,67 @@ end
 hook.Add("OnContextMenuOpen", "Foxpeek.ContextMenuButton", function()
 	timer.Simple(0, AddContextMenuButton)
 end)
+
+local spawnmenuContentPanel
+local spawnmenuListNode
+
+local function GetSpawnmenuIconPath()
+	local path = "foxpeek/icon.png"
+	if not file.Exists("materials/" .. path, "GAME") then
+		return "icon16/application.png"
+	end
+
+	local material = Material(path, "smooth")
+	if material:IsError() then
+		return "icon16/application.png"
+	end
+
+	return path
+end
+
+local function AddSpawnmenuEntry(contentPanel, spawnlistRoot)
+	if not IsValid(contentPanel) or not IsValid(spawnlistRoot) then return end
+
+	local addonsNode
+	local addonsPhrase = "#spawnmenu.category.addons"
+	local addonsLabel = language.GetPhrase(addonsPhrase)
+	for _, child in pairs(spawnlistRoot:GetChildNodes()) do
+		if IsValid(child) then
+			local childText = child:GetText()
+			if childText == addonsLabel or childText == addonsPhrase then
+				addonsNode = child
+				break
+			end
+		end
+	end
+
+	if not IsValid(addonsNode) then
+		ErrorNoHalt("[foxpeek] Could not add the Spawnmenu entry: Addons category was not found.\n")
+		return
+	end
+
+	if IsValid(addonsNode.FoxpeekNode) then return end
+
+	local entry = addonsNode:AddNode("FoxPeek", GetSpawnmenuIconPath())
+	addonsNode.FoxpeekNode = entry
+	entry.DoClick = Foxpeek.Open
+end
+
+local function ScheduleSpawnmenuEntry(contentPanel, spawnlistRoot)
+	timer.Simple(0, function()
+		AddSpawnmenuEntry(contentPanel, spawnlistRoot)
+	end)
+end
+
+hook.Add("PopulateContent", "Foxpeek.SpawnmenuAddon", function(contentPanel, _, spawnlistRoot)
+	spawnmenuContentPanel = contentPanel
+	spawnmenuListNode = spawnlistRoot
+	ScheduleSpawnmenuEntry(contentPanel, spawnlistRoot)
+end)
+
+hook.Add("GameContentChanged", "Foxpeek.RefreshSpawnmenuAddon", function()
+	ScheduleSpawnmenuEntry(spawnmenuContentPanel, spawnmenuListNode)
+end)
+
 hook.Add("PreGamemodeLoaded", "Foxpeek.CloseOnMapChange", Foxpeek.Close)
 hook.Add("ShutDown", "Foxpeek.CloseOnShutdown", Foxpeek.Close)
