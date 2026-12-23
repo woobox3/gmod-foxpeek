@@ -1,10 +1,15 @@
 if CLIENT then return end
 
 local NET_MESSAGE = "foxpeek_nextbot_settings"
+local SWEP_NET_MESSAGE = "foxpeek_swep_settings"
 local MAX_LISTED_NEXTBOTS = 255
+local MAX_LISTED_SWEP_CLASSES = 255
 local overrides = setmetatable({}, { __mode = "k" })
+local swepOverrides = {}
+local swepOriginals = setmetatable({}, { __mode = "k" })
 
 util.AddNetworkString(NET_MESSAGE)
+util.AddNetworkString(SWEP_NET_MESSAGE)
 
 local function IsAuthorized(player)
 	return IsValid(player) and (player:IsAdmin() or game.SinglePlayer())
@@ -57,6 +62,231 @@ end
 local function IsFiniteNumber(value)
 	return isnumber(value) and value == value and value ~= math.huge and value ~= -math.huge
 end
+
+local function GetSWEPStats(class)
+	local definition = weapons.Get(class)
+	local primary = definition and definition.Primary
+	if not istable(primary) then return nil end
+
+	local stats = {}
+	if IsFiniteNumber(primary.Damage) then
+		stats.damage = primary.Damage
+	end
+	if IsFiniteNumber(primary.Delay) and primary.Delay > 0 then
+		local rpm = 60 / primary.Delay
+		if IsFiniteNumber(rpm) and rpm >= 1 and rpm <= 6000 then
+			stats.rpm = rpm
+		end
+	end
+	if IsFiniteNumber(primary.Recoil) then
+		stats.recoil = primary.Recoil
+	end
+	if IsFiniteNumber(primary.ClipSize) then
+		stats.magazine = primary.ClipSize
+	end
+	if IsFiniteNumber(primary.ReloadTime) and primary.ReloadTime > 0 then
+		stats.reload = primary.ReloadTime
+	end
+
+	if next(stats) == nil then return nil end
+	return stats
+end
+
+local function WriteSWEPStats(stats)
+	net.WriteBool(stats.damage ~= nil)
+	if stats.damage ~= nil then net.WriteFloat(stats.damage) end
+	net.WriteBool(stats.rpm ~= nil)
+	if stats.rpm ~= nil then net.WriteFloat(stats.rpm) end
+	net.WriteBool(stats.recoil ~= nil)
+	if stats.recoil ~= nil then net.WriteFloat(stats.recoil) end
+	net.WriteBool(stats.magazine ~= nil)
+	if stats.magazine ~= nil then net.WriteInt(math.floor(stats.magazine), 16) end
+	net.WriteBool(stats.reload ~= nil)
+	if stats.reload ~= nil then net.WriteFloat(stats.reload) end
+end
+
+local function SendSWEPList(player)
+	local sweps = {}
+	for _, registered in ipairs(weapons.GetList()) do
+		local class = registered.ClassName
+		if isstring(class) and class ~= "weapon_base" and class ~= "weapon_base_gun" then
+			local stats = GetSWEPStats(class)
+			if stats then
+				local definition = weapons.Get(class)
+				local settings = swepOverrides[class]
+				if settings then
+					if settings.values.Damage ~= nil then stats.damage = settings.values.Damage end
+					if settings.values.Delay ~= nil then stats.rpm = 60 / settings.values.Delay end
+					if settings.values.Recoil ~= nil then stats.recoil = settings.values.Recoil end
+					if settings.values.ClipSize ~= nil then stats.magazine = settings.values.ClipSize end
+					if settings.values.ReloadTime ~= nil then stats.reload = settings.values.ReloadTime end
+				end
+				sweps[#sweps + 1] = {
+					class = class,
+					name = tostring(definition.PrintName or class),
+					stats = stats
+				}
+			end
+		end
+	end
+	table.sort(sweps, function(left, right)
+		local leftName = string.lower(left.name)
+		local rightName = string.lower(right.name)
+		if leftName == rightName then return left.class < right.class end
+		return leftName < rightName
+	end)
+
+	local truncated = #sweps > MAX_LISTED_SWEP_CLASSES
+	net.Start(SWEP_NET_MESSAGE)
+	net.WriteUInt(3, 3)
+	net.WriteUInt(math.min(#sweps, MAX_LISTED_SWEP_CLASSES), 8)
+	net.WriteBool(truncated)
+	for index = 1, math.min(#sweps, MAX_LISTED_SWEP_CLASSES) do
+		local swep = sweps[index]
+		net.WriteString(swep.class)
+		net.WriteString(swep.name)
+		WriteSWEPStats(swep.stats)
+	end
+	net.Send(player)
+end
+
+local function ApplyToSWEP(weapon, class, settings)
+	if not IsValid(weapon) or not weapon:IsWeapon() or weapon:GetClass() ~= class then return false end
+	local weaponTable = weapon:GetTable()
+	local primary = rawget(weaponTable, "Primary")
+	local hadPrimary = istable(primary)
+	if not hadPrimary then
+		primary = weapon.Primary
+	end
+	if not istable(primary) then return false end
+
+	local original = swepOriginals[weapon]
+	if not original then
+		original = {
+			hadPrimary = hadPrimary,
+			primary = hadPrimary and primary or nil,
+			class = class
+		}
+		swepOriginals[weapon] = original
+		primary = table.Copy(primary)
+		rawset(weaponTable, "Primary", primary)
+	end
+
+	for field, value in pairs(settings.values) do
+		primary[field] = value
+	end
+	return true
+end
+
+local function ResetSWEP(class)
+	swepOverrides[class] = nil
+	for weapon, original in pairs(swepOriginals) do
+		if IsValid(weapon) and original.class == class then
+			local weaponTable = weapon:GetTable()
+			if original.hadPrimary then
+				rawset(weaponTable, "Primary", original.primary)
+			else
+				rawset(weaponTable, "Primary", nil)
+			end
+			swepOriginals[weapon] = nil
+		elseif not IsValid(weapon) then
+			swepOriginals[weapon] = nil
+		end
+	end
+end
+
+local function SendSWEPStatus(player, success, message)
+	net.Start(SWEP_NET_MESSAGE)
+	net.WriteUInt(4, 3)
+	net.WriteBool(success)
+	net.WriteString(message)
+	net.Send(player)
+end
+
+local function ApplySWEPSettings(class, damage, rpm, recoil, magazine, reload)
+	local stats = GetSWEPStats(class)
+	if not stats then return false, "This SWEP has no supported Primary fields." end
+	if stats.damage and (not IsFiniteNumber(damage) or damage < 0 or damage > 1000)
+		or stats.rpm and (not IsFiniteNumber(rpm) or rpm < 1 or rpm > 6000)
+		or stats.recoil and (not IsFiniteNumber(recoil) or recoil < 0 or recoil > 100)
+		or stats.magazine and (not isnumber(magazine) or magazine < -1 or magazine > 250)
+		or stats.reload and (not IsFiniteNumber(reload) or reload < 0.1 or reload > 60) then
+		return false, "One or more SWEP settings are outside the allowed range."
+	end
+
+	local values = {}
+	if stats.damage then values.Damage = damage end
+	if stats.rpm then values.Delay = 60 / rpm end
+	if stats.recoil then values.Recoil = recoil end
+	if stats.magazine then values.ClipSize = magazine end
+	if stats.reload then values.ReloadTime = reload end
+	if next(values) == nil then return false, "This SWEP has no supported Primary fields." end
+
+	local settings = { values = values }
+	swepOverrides[class] = settings
+	local appliedCount = 0
+	local failedCount = 0
+	for _, entity in ipairs(ents.GetAll()) do
+		if entity:IsWeapon() and entity:GetClass() == class then
+			if ApplyToSWEP(entity, class, settings) then
+				appliedCount = appliedCount + 1
+			else
+				failedCount = failedCount + 1
+			end
+		end
+	end
+	if failedCount > 0 then
+		return false, "Settings were saved for future copies, but " .. failedCount .. " active copies could not be updated."
+	end
+	return true, "Updated " .. appliedCount .. " active copies; future copies of " .. class .. " will also use these settings."
+end
+
+net.Receive(SWEP_NET_MESSAGE, function(_, player)
+	local action = net.ReadUInt(3)
+	if not IsAuthorized(player) then
+		SendSWEPStatus(player, false, "Only server admins can view or change SWEP settings.")
+		return
+	end
+
+	if action == 0 then
+		SendSWEPList(player)
+		return
+	end
+	if action ~= 1 and action ~= 2 then return end
+
+	local class = net.ReadString()
+	local damage, rpm, recoil, magazine, reload
+	if action == 1 then
+		damage = net.ReadFloat()
+		rpm = net.ReadFloat()
+		recoil = net.ReadFloat()
+		magazine = net.ReadInt(16)
+		reload = net.ReadFloat()
+	end
+
+	if #class > 128 or not weapons.GetStored(class) or not GetSWEPStats(class) then
+		SendSWEPStatus(player, false, "That SWEP is no longer available or has no supported settings.")
+		return
+	end
+	if action == 2 then
+		ResetSWEP(class)
+		SendSWEPStatus(player, true, "Reset " .. class .. " to its original settings.")
+		return
+	end
+
+	local success, message = ApplySWEPSettings(class, damage, rpm, recoil, magazine, reload)
+	SendSWEPStatus(player, success, message)
+end)
+
+hook.Add("OnEntityCreated", "Foxpeek.SWEPSettings", function(entity)
+	if next(swepOverrides) == nil then return end
+	timer.Simple(0.1, function()
+		if not IsValid(entity) or not entity:IsWeapon() then return end
+		local class = entity:GetClass()
+		local settings = swepOverrides[class]
+		if settings then ApplyToSWEP(entity, class, settings) end
+	end)
+end)
 
 local function ApplySettings(nextbot, speed, hullScale)
 	local locomotion = nextbot.loco

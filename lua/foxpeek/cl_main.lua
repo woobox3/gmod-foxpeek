@@ -54,6 +54,7 @@ end, "Foxpeek.Theme")
 local MAX_FILE_SIZE = 512 * 1024
 local MAX_IMAGE_SIZE = 8 * 1024 * 1024
 local NEXTBOT_NET_MESSAGE = "foxpeek_nextbot_settings"
+local SWEP_NET_MESSAGE = "foxpeek_swep_settings"
 local READABLE_EXTENSIONS = {
 	cfg = true,
 	csv = true,
@@ -288,7 +289,7 @@ function Foxpeek.Open()
 	frame:SetTitle("")
 	frame:SetDraggable(true)
 	frame:ShowCloseButton(false)
-	frame:SetSizable(true)
+	frame:SetSizable(false)
 	local screenWidth = math.max(420, ScrW() - 48)
 	local screenHeight = math.max(360, ScrH() - 48)
 	local minWidth = math.min(820, screenWidth)
@@ -313,8 +314,12 @@ function Foxpeek.Open()
 			ApplyOpenTheme = nil
 		end
 	end
+	local resizeGrip
 	frame.OnSizeChanged = function(_, width, height)
 		Foxpeek.WindowSize = { width, height }
+		if IsValid(resizeGrip) then
+			resizeGrip:SetPos(width - resizeGrip:GetWide(), height - resizeGrip:GetTall())
+		end
 	end
 
 	local header = vgui.Create("DPanel", frame)
@@ -337,15 +342,15 @@ function Foxpeek.Open()
 	title:Dock(LEFT)
 	title:DockMargin(4, 0, 0, 0)
 	title:SetWide(190)
-	title:SetText("foxpeek v0.3.3")
+	title:SetText("foxpeek v4.0")
 	title:SetFont("Foxpeek.Title")
 	SetThemeTextColor(title, "text")
 
 	local subtitle = vgui.Create("DLabel", header)
 	subtitle:Dock(FILL)
-	subtitle:SetText("Developer warning: experimental build; run trusted Lua only")
+	subtitle:SetText("Garry's Mod file browser and tuning tools")
 	subtitle:SetFont("Foxpeek.Small")
-	SetThemeTextColor(subtitle, "warning")
+	SetThemeTextColor(subtitle, "muted")
 
 	local closeButton = vgui.Create("DButton", header)
 	closeButton:Dock(RIGHT)
@@ -396,6 +401,13 @@ function Foxpeek.Open()
 	nextbotPage:Dock(FILL)
 	nextbotPage:SetVisible(false)
 	nextbotPage.Paint = function(_, width, height)
+		draw.RoundedBox(7, 0, 0, width, height, C.surface)
+	end
+
+	local swepPage = vgui.Create("DPanel", content)
+	swepPage:Dock(FILL)
+	swepPage:SetVisible(false)
+	swepPage.Paint = function(_, width, height)
 		draw.RoundedBox(7, 0, 0, width, height, C.surface)
 	end
 
@@ -576,7 +588,7 @@ function Foxpeek.Open()
 	warning:DockMargin(14, 0, 14, 4)
 	warning:SetTall(32)
 	warning:SetWrap(true)
-	warning:SetText("Developer warning: Run Live executes client Lua directly. Only run code you trust; a bad script can affect your client or hang the game.")
+	warning:SetText("Run Live executes Lua on your client. Run only code you trust; unsafe code can affect or freeze your game.")
 	warning:SetFont("Foxpeek.Small")
 	SetThemeTextColor(warning, "warning")
 
@@ -872,14 +884,256 @@ body { color:var(--editor-text); font:14px/19px "Roboto Mono","Courier New",mono
 		hullSlider:SetValue(bot.hullScale)
 	end
 
-	local function SetPage(showNextBots)
-		filesPage:SetVisible(not showNextBots)
-		nextbotPage:SetVisible(showNextBots)
-		pageButton:SetText(showNextBots and "File Browser" or "NextBot Tuning")
-		if showNextBots then RefreshNextBots() end
+	local swepHeading = vgui.Create("DLabel", swepPage)
+	swepHeading:Dock(TOP)
+	swepHeading:DockMargin(14, 12, 14, 4)
+	swepHeading:SetTall(24)
+	swepHeading:SetText("SERVER SWEP TUNING")
+	swepHeading:SetFont("Foxpeek.Small")
+	SetThemeTextColor(swepHeading, "muted")
+
+	local swepInfo = vgui.Create("DLabel", swepPage)
+	swepInfo:Dock(TOP)
+	swepInfo:DockMargin(14, 0, 14, 8)
+	swepInfo:SetTall(44)
+	swepInfo:SetWrap(true)
+	swepInfo:SetText("For servers you control; admin-only and session-only. Changes apply to all players' copies. Supports standard Primary damage, delay, recoil, and clip fields; reload time only affects weapon bases that use Primary.ReloadTime.")
+	swepInfo:SetFont("Foxpeek.Small")
+	SetThemeTextColor(swepInfo, "warning")
+
+	local swepStatus = vgui.Create("DLabel", swepPage)
+	swepStatus:Dock(BOTTOM)
+	swepStatus:DockMargin(14, 4, 14, 12)
+	swepStatus:SetTall(20)
+	swepStatus:SetFont("Foxpeek.Small")
+	swepStatus:SetText("Open this page to request the server's SWEP list.")
+	SetThemeTextColor(swepStatus, "muted")
+
+	local swepList = vgui.Create("DListView", swepPage)
+	swepList:Dock(LEFT)
+	swepList:DockMargin(12, 0, 10, 8)
+	swepList:SetWide(390)
+	swepList.Paint = function(_, width, height)
+		draw.RoundedBox(5, 0, 0, width, height, C.background)
+	end
+	swepList:AddColumn("Class"):SetFixedWidth(190)
+	swepList:AddColumn("Name")
+
+	local swepControls = vgui.Create("DPanel", swepPage)
+	swepControls:Dock(FILL)
+	swepControls:DockMargin(0, 0, 14, 8)
+	swepControls.Paint = function(_, width, height)
+		draw.RoundedBox(5, 0, 0, width, height, C.background)
+	end
+
+	local selectedSWEPLabel = vgui.Create("DLabel", swepControls)
+	selectedSWEPLabel:Dock(TOP)
+	selectedSWEPLabel:DockMargin(12, 10, 12, 8)
+	selectedSWEPLabel:SetTall(24)
+	selectedSWEPLabel:SetText("Select a SWEP")
+	selectedSWEPLabel:SetFont("Foxpeek.Body")
+	SetThemeTextColor(selectedSWEPLabel, "text")
+
+	local damageSlider = vgui.Create("DNumSlider", swepControls)
+	damageSlider:Dock(TOP)
+	damageSlider:DockMargin(10, 0, 10, 0)
+	damageSlider:SetText("Damage")
+	damageSlider:SetMin(0)
+	damageSlider:SetMax(1000)
+	damageSlider:SetDecimals(1)
+	damageSlider:SetValue(25)
+	StyleNumberSlider(damageSlider)
+
+	local rpmSlider = vgui.Create("DNumSlider", swepControls)
+	rpmSlider:Dock(TOP)
+	rpmSlider:DockMargin(10, 0, 10, 0)
+	rpmSlider:SetText("Fire rate (rounds/minute)")
+	rpmSlider:SetMin(1)
+	rpmSlider:SetMax(6000)
+	rpmSlider:SetDecimals(0)
+	rpmSlider:SetValue(600)
+	StyleNumberSlider(rpmSlider)
+
+	local recoilSlider = vgui.Create("DNumSlider", swepControls)
+	recoilSlider:Dock(TOP)
+	recoilSlider:DockMargin(10, 0, 10, 0)
+	recoilSlider:SetText("Recoil")
+	recoilSlider:SetMin(0)
+	recoilSlider:SetMax(100)
+	recoilSlider:SetDecimals(2)
+	recoilSlider:SetValue(1)
+	StyleNumberSlider(recoilSlider)
+
+	local magazineSlider = vgui.Create("DNumSlider", swepControls)
+	magazineSlider:Dock(TOP)
+	magazineSlider:DockMargin(10, 0, 10, 0)
+	magazineSlider:SetText("Magazine size")
+	magazineSlider:SetMin(-1)
+	magazineSlider:SetMax(250)
+	magazineSlider:SetDecimals(0)
+	magazineSlider:SetValue(30)
+	StyleNumberSlider(magazineSlider)
+
+	local reloadSlider = vgui.Create("DNumSlider", swepControls)
+	reloadSlider:Dock(TOP)
+	reloadSlider:DockMargin(10, 0, 10, 0)
+	reloadSlider:SetText("Reload time (seconds)")
+	reloadSlider:SetMin(0.1)
+	reloadSlider:SetMax(60)
+	reloadSlider:SetDecimals(1)
+	reloadSlider:SetValue(2)
+	StyleNumberSlider(reloadSlider)
+
+	local swepButtons = vgui.Create("DPanel", swepControls)
+	swepButtons:Dock(TOP)
+	swepButtons:DockMargin(12, 6, 4, 6)
+	swepButtons:SetTall(34)
+	swepButtons.Paint = nil
+
+	local selectedSWEP
+	local function SetSWEPValue(slider, label, value, supported)
+		slider:SetText(supported and label or (label .. " (unsupported)"))
+		slider:SetEnabled(supported)
+		if supported then slider:SetValue(value) end
+	end
+
+	local function SetSWEPSelection(swep)
+		selectedSWEP = swep
+		if not swep then
+			selectedSWEPLabel:SetText("Select a SWEP")
+			SetSWEPValue(damageSlider, "Damage", 0, false)
+			SetSWEPValue(rpmSlider, "Fire rate (rounds/minute)", 0, false)
+			SetSWEPValue(recoilSlider, "Recoil", 0, false)
+			SetSWEPValue(magazineSlider, "Magazine size", 0, false)
+			SetSWEPValue(reloadSlider, "Reload time (seconds)", 0, false)
+			return
+		end
+		selectedSWEPLabel:SetText(swep.name .. "  (" .. swep.class .. ")")
+		SetSWEPValue(damageSlider, "Damage", swep.damage, swep.supportsDamage)
+		SetSWEPValue(rpmSlider, "Fire rate (rounds/minute)", swep.rpm, swep.supportsRPM)
+		SetSWEPValue(recoilSlider, "Recoil", swep.recoil, swep.supportsRecoil)
+		SetSWEPValue(magazineSlider, "Magazine size", swep.magazine, swep.supportsMagazine)
+		SetSWEPValue(reloadSlider, "Reload time (seconds)", swep.reload, swep.supportsReload)
+	end
+
+	local swepRows = {}
+	swepList.OnRowSelected = function(_, _, row)
+		SetSWEPSelection(swepRows[row:GetColumnText(1)])
+	end
+
+	local function SendSWEPMessage(action, swep)
+		if (util.NetworkStringToID(SWEP_NET_MESSAGE) or 0) == 0 then
+			SetStatus(swepStatus, "Foxpeek SWEP support is not installed on this server.", C.error)
+			return false
+		end
+		net.Start(SWEP_NET_MESSAGE)
+		net.WriteUInt(action, 3)
+		if swep then
+			net.WriteString(swep.class)
+			if action == 1 then
+				net.WriteFloat(damageSlider:GetValue())
+				net.WriteFloat(rpmSlider:GetValue())
+				net.WriteFloat(recoilSlider:GetValue())
+				net.WriteInt(math.floor(magazineSlider:GetValue()), 16)
+				net.WriteFloat(reloadSlider:GetValue())
+			end
+		end
+		net.SendToServer()
+		return true
+	end
+
+	local function RefreshSWEPs()
+		SetStatus(swepStatus, "Requesting SWEPs from the server...", C.muted)
+		SendSWEPMessage(0)
+	end
+
+	MakeButton(swepButtons, "Refresh", RefreshSWEPs):Dock(LEFT)
+	local applySWEPButton = MakeButton(swepButtons, "Apply", function()
+		if not selectedSWEP then
+			SetStatus(swepStatus, "Select a SWEP first.", C.warning)
+			return
+		end
+		if SendSWEPMessage(1, selectedSWEP) then
+			SetStatus(swepStatus, "Sending server-wide settings...", C.muted)
+		end
+	end, true)
+	applySWEPButton:Dock(LEFT)
+	local resetSWEPButton = MakeButton(swepButtons, "Reset", function()
+		if not selectedSWEP then
+			SetStatus(swepStatus, "Select a SWEP first.", C.warning)
+			return
+		end
+		if SendSWEPMessage(2, selectedSWEP) then
+			SetStatus(swepStatus, "Resetting this SWEP class...", C.muted)
+		end
+	end)
+	resetSWEPButton:Dock(LEFT)
+
+	net.Receive(SWEP_NET_MESSAGE, function()
+		if not IsValid(swepList) then return end
+		local response = net.ReadUInt(3)
+		if response == 3 then
+			local count = net.ReadUInt(8)
+			local truncated = net.ReadBool()
+			swepList:Clear()
+			swepRows = {}
+			SetSWEPSelection(nil)
+			for _ = 1, count do
+				local swep = {
+					class = net.ReadString(),
+					name = net.ReadString(),
+					supportsDamage = net.ReadBool()
+				}
+				if swep.supportsDamage then swep.damage = net.ReadFloat() end
+				swep.supportsRPM = net.ReadBool()
+				if swep.supportsRPM then swep.rpm = net.ReadFloat() end
+				swep.supportsRecoil = net.ReadBool()
+				if swep.supportsRecoil then swep.recoil = net.ReadFloat() end
+				swep.supportsMagazine = net.ReadBool()
+				if swep.supportsMagazine then swep.magazine = net.ReadInt(16) end
+				swep.supportsReload = net.ReadBool()
+				if swep.supportsReload then swep.reload = net.ReadFloat() end
+				swepRows[swep.class] = swep
+				local row = swepList:AddLine(swep.class, swep.name)
+				row.Paint = function(self, width, height)
+					local color = self:IsLineSelected() and C.selectedSurface
+						or self:IsHovered() and C.surfaceRaised
+						or C.background
+					draw.RoundedBox(3, 0, 0, width, height, color)
+				end
+			end
+			local message = count == 0 and "No compatible SWEPs were found."
+				or truncated and "Showing the first 255 compatible SWEPs."
+				or "Select a SWEP to edit supported settings."
+			SetStatus(swepStatus, message, C.muted)
+		elseif response == 4 then
+			local success = net.ReadBool()
+			local message = net.ReadString()
+			SetStatus(swepStatus, message, success and C.success or C.error)
+			if success then RefreshSWEPs() end
+		end
+	end)
+
+	local activePage = "files"
+	local function SetPage(page)
+		activePage = page
+		filesPage:SetVisible(page == "files")
+		nextbotPage:SetVisible(page == "nextbots")
+		swepPage:SetVisible(page == "sweps")
+		pageButton:SetText(page == "files" and "NextBot Tuning"
+			or page == "nextbots" and "SWEP Tuning"
+			or "File Browser")
+		if page == "nextbots" then RefreshNextBots() end
+		if page == "sweps" then RefreshSWEPs() end
 	end
 	pageButton.DoClick = function()
-		SetPage(not nextbotPage:IsVisible())
+		if activePage == "files" then
+			SetPage("nextbots")
+		elseif activePage == "nextbots" then
+			SetPage("sweps")
+		else
+			SetPage("files")
+		end
 	end
 
 	ApplyOpenTheme = function()
@@ -1089,6 +1343,53 @@ body { color:var(--editor-text); font:14px/19px "Roboto Mono","Courier New",mono
 
 	search.OnChange = RenderEntries
 	refreshList()
+
+	resizeGrip = vgui.Create("DPanel", frame)
+	resizeGrip:SetSize(22, 22)
+	resizeGrip:SetPos(frame:GetWide() - 22, frame:GetTall() - 22)
+	resizeGrip:SetCursor("sizenwse")
+	resizeGrip:SetTooltip("Drag to resize")
+	resizeGrip:SetMouseInputEnabled(true)
+	resizeGrip:SetKeyboardInputEnabled(false)
+	resizeGrip.Paint = function(self, width, height)
+		draw.RoundedBox(4, 0, 0, width, height, C.surface)
+		surface.SetDrawColor(self:IsHovered() and C.accent or C.muted)
+		for offset = 0, 2 do
+			surface.DrawLine(width - 4 - offset * 5, height - 2, width - 2, height - 4 - offset * 5)
+		end
+	end
+	resizeGrip.OnMousePressed = function(self, mouseCode)
+		if mouseCode ~= MOUSE_LEFT then return end
+		local frameX, frameY = frame:GetPos()
+		self.ResizeRightOffset = frameX + frame:GetWide() - gui.MouseX()
+		self.ResizeBottomOffset = frameY + frame:GetTall() - gui.MouseY()
+		self.Resizing = true
+		self:MouseCapture(true)
+	end
+	resizeGrip.OnMouseReleased = function(self)
+		self.Resizing = false
+		self.ResizeRightOffset = nil
+		self.ResizeBottomOffset = nil
+		self:MouseCapture(false)
+	end
+	resizeGrip.Think = function(self)
+		if not self.Resizing then return end
+		if not input.IsMouseDown(MOUSE_LEFT) then
+			self.Resizing = false
+			self.ResizeRightOffset = nil
+			self.ResizeBottomOffset = nil
+			self:MouseCapture(false)
+			return
+		end
+
+		local frameX, frameY = frame:GetPos()
+		local maxWidth = math.max(minWidth, ScrW() - frameX)
+		local maxHeight = math.max(minHeight, ScrH() - frameY)
+		frame:SetSize(
+			math.Clamp(gui.MouseX() - frameX + self.ResizeRightOffset, minWidth, maxWidth),
+			math.Clamp(gui.MouseY() - frameY + self.ResizeBottomOffset, minHeight, maxHeight)
+		)
+	end
 
 end
 

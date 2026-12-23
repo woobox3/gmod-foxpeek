@@ -1,26 +1,21 @@
-THIS IS A TINKERING DEVELOPERS TOY NOT A SERIOUS TOOL! (yet)
-DO NOT USE THIS FOR MALICIOUS PURPOSES
 # foxpeek
-
-> **Developer warning — experimental v0.3.3 build.** Run Live executes Lua
-> directly on your client; only run code you trust. NextBot tuning changes
-> server entities, so use it only on servers you control.
 
 <p align="center">
   <img src="./foxpeek%20banner" alt="foxpeek logo" width="100%">
 </p>
 
-foxpeek v0.3.3 is a Garry's Mod addon for browsing mounted game files and
-testing small GLua edits in a customizable light or dark Derma window. It also
-includes optional server-side controls for NextBot movement speed and physical
-collision bounds.
+foxpeek v4.0 is a Garry's Mod addon for browsing mounted game files, testing
+GLua edits, and tuning compatible NextBots and SWEPs through a customizable
+Derma interface. It includes a searchable file browser, live Lua editor,
+light and dark themes, a resizable window, and optional server-side tuning
+controls.
 
 ## Install
 
 foxpeek installs as a standard Garry's Mod addon; no separate installer or
 Workshop subscription is required. Its file browser runs client-side. To use
-NextBot tuning on a multiplayer server, the server must also have this addon
-installed.
+NextBot or SWEP tuning on a multiplayer server, the server must also have this
+addon installed.
 
 ### Windows (manual install)
 
@@ -84,7 +79,8 @@ the game.
   list; click a supported image to view it large in the preview pane. Search
   filters the current folder.
 - Edit a Lua file in the editor and select **Run Live** to execute the buffer
-  on your client.
+  on your client. Run only code you trust; live code is not sandboxed and can
+  affect or freeze your game.
 - The editor has a synchronized line-number gutter and lightweight Lua syntax
   coloring.
 - Use the header's **Theme** button to switch between light and dark mode. The
@@ -97,10 +93,14 @@ the game.
   server, and only server admins can apply or reset settings. Changes last for
   the current server session. Generic attack reach and bullet damage hitboxes
   are not exposed because those behaviors vary by NextBot addon.
+- Select **SWEP Tuning** after the NextBot page to adjust supported weapons'
+  damage, fire rate, recoil, and magazine size for all players on the server.
+  Reload time is available only for weapon bases that use
+  `Primary.ReloadTime`. Changes are admin-only and last for the current server
+  session; custom weapon logic may ignore these standard fields.
 
 Mounted files are opened read-only: foxpeek never changes mounted game content.
 A live run changes only the running client session; it does not update packed
-workshop (`.gma`) content or execute on the server.
-Live code is not sandboxed, so only run code you trust. Errors are reported,
-but `pcall` cannot protect the game from an infinite loop running on the client
+workshop (`.gma`) content or execute on the server. Errors are reported, but
+`pcall` cannot protect the game from an infinite loop running on the client
 thread.
