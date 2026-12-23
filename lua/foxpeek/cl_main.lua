@@ -1,21 +1,59 @@
 if SERVER then return end
 
 local Foxpeek = {}
-local C = {
-	background = Color(14, 17, 23),
-	surface = Color(21, 26, 34),
-	surfaceRaised = Color(28, 34, 44),
-	border = Color(47, 57, 70),
-	text = Color(226, 232, 240),
-	muted = Color(142, 153, 170),
-	accent = Color(100, 170, 255),
-	success = Color(113, 211, 160),
-	warning = Color(241, 190, 101),
-	error = Color(255, 120, 120)
+local THEME_PALETTES = {
+	dark = {
+		background = Color(14, 17, 23),
+		surface = Color(21, 26, 34),
+		surfaceRaised = Color(28, 34, 44),
+		border = Color(47, 57, 70),
+		text = Color(226, 232, 240),
+		muted = Color(142, 153, 170),
+		accent = Color(100, 170, 255),
+		accentHover = Color(127, 188, 255),
+		hoverSurface = Color(39, 48, 61),
+		selectedSurface = Color(35, 54, 76),
+		success = Color(113, 211, 160),
+		warning = Color(241, 190, 101),
+		error = Color(255, 120, 120)
+	},
+	light = {
+		background = Color(239, 242, 247),
+		surface = Color(255, 255, 255),
+		surfaceRaised = Color(229, 235, 243),
+		border = Color(196, 205, 216),
+		text = Color(32, 41, 54),
+		muted = Color(100, 113, 130),
+		accent = Color(45, 112, 205),
+		accentHover = Color(65, 130, 220),
+		hoverSurface = Color(214, 224, 237),
+		selectedSurface = Color(203, 221, 245),
+		success = Color(35, 130, 82),
+		warning = Color(170, 105, 0),
+		error = Color(190, 45, 45)
+	}
 }
+local C = {}
+local themeConVar = CreateClientConVar("foxpeek_theme", "dark", true, false, "Foxpeek color theme (dark or light).")
+local ApplyOpenTheme
+
+local function SetTheme(name)
+	local palette = THEME_PALETTES[name] or THEME_PALETTES.dark
+	for role, color in pairs(palette) do
+		C[role] = color
+	end
+	C.name = palette == THEME_PALETTES.light and "light" or "dark"
+end
+
+SetTheme(themeConVar:GetString())
+cvars.AddChangeCallback("foxpeek_theme", function(_, _, value)
+	SetTheme(value)
+	if ApplyOpenTheme then ApplyOpenTheme() end
+end, "Foxpeek.Theme")
 
 local MAX_FILE_SIZE = 512 * 1024
 local MAX_IMAGE_SIZE = 8 * 1024 * 1024
+local NEXTBOT_NET_MESSAGE = "foxpeek_nextbot_settings"
 local READABLE_EXTENSIONS = {
 	cfg = true,
 	csv = true,
@@ -66,7 +104,59 @@ surface.CreateFont("Foxpeek.Small", {
 local function SetStatus(label, message, color)
 	if IsValid(label) then
 		label:SetText(message)
-		label:SetTextColor(color or C.muted)
+		local role = "muted"
+		for _, candidate in ipairs({ "muted", "success", "warning", "error" }) do
+			if color == C[candidate] then
+				role = candidate
+				break
+			end
+		end
+		label.FoxpeekTextRole = role
+		label:SetTextColor(C[role])
+	end
+end
+
+local function SetThemeTextColor(panel, role)
+	panel.FoxpeekTextRole = role
+	panel:SetTextColor(C[role])
+end
+
+local function CssColor(color)
+	return string.format("rgb(%d, %d, %d)", color.r, color.g, color.b)
+end
+
+local function CssColorAlpha(color, alpha)
+	return string.format("rgba(%d, %d, %d, %.2f)", color.r, color.g, color.b, alpha)
+end
+
+local function ApplyThemeColors(panel)
+	if not IsValid(panel) then return end
+	if panel.FoxpeekTextRole and isfunction(panel.SetTextColor) then
+		panel:SetTextColor(C[panel.FoxpeekTextRole])
+	end
+	if not panel.FoxpeekTextRole and isfunction(panel.SetTextColor) then
+		panel:SetTextColor(C.text)
+	end
+	if panel.FoxpeekPlaceholderRole and isfunction(panel.SetPlaceholderColor) then
+		panel:SetPlaceholderColor(C[panel.FoxpeekPlaceholderRole])
+	end
+	for _, child in ipairs(panel:GetChildren()) do
+		ApplyThemeColors(child)
+	end
+end
+
+local function StyleNumberSlider(slider)
+	SetThemeTextColor(slider.Label, "text")
+	SetThemeTextColor(slider.TextArea, "text")
+	slider.TextArea.Paint = function(self, width, height)
+		draw.RoundedBox(4, 0, 0, width, height, C.surface)
+		self:DrawTextEntryText(C.text, C.accent, C.text)
+	end
+	slider.Slider.Paint = function(_, width, height)
+		draw.RoundedBox(3, 0, height / 2 - 2, width, 4, C.border)
+	end
+	slider.Slider.Knob.Paint = function(_, width, height)
+		draw.RoundedBox(5, 0, 0, width, height, C.accent)
 	end
 end
 
@@ -74,7 +164,7 @@ local function MakeButton(parent, text, onClick, accent)
 	local button = vgui.Create("DButton", parent)
 	button:SetText(text)
 	button:SetFont("Foxpeek.Body")
-	button:SetTextColor(accent and C.background or C.text)
+	SetThemeTextColor(button, accent and "background" or "text")
 	button:SetCursor("hand")
 	button:SetTall(34)
 	button:DockMargin(0, 0, 8, 0)
@@ -83,7 +173,7 @@ local function MakeButton(parent, text, onClick, accent)
 		if not self:IsEnabled() then
 			color = C.border
 		elseif self:IsHovered() then
-			color = accent and Color(127, 188, 255) or Color(39, 48, 61)
+			color = accent and C.accentHover or C.hoverSurface
 		end
 		draw.RoundedBox(6, 0, 0, width, height, color)
 	end
@@ -198,8 +288,18 @@ function Foxpeek.Open()
 	frame:SetTitle("")
 	frame:SetDraggable(true)
 	frame:ShowCloseButton(false)
-	frame:SetSizable(false)
-	frame:SetSize(math.min(1180, ScrW() - 48), math.min(780, ScrH() - 48))
+	frame:SetSizable(true)
+	local screenWidth = math.max(420, ScrW() - 48)
+	local screenHeight = math.max(360, ScrH() - 48)
+	local minWidth = math.min(820, screenWidth)
+	local minHeight = math.min(540, screenHeight)
+	frame:SetMinWidth(minWidth)
+	frame:SetMinHeight(minHeight)
+	local savedSize = Foxpeek.WindowSize or {}
+	frame:SetSize(
+		math.max(minWidth, math.min(savedSize[1] or 1180, screenWidth)),
+		math.max(minHeight, math.min(savedSize[2] or 780, screenHeight))
+	)
 	frame:Center()
 	frame:MakePopup()
 	frame.Paint = function(_, width, height)
@@ -208,7 +308,13 @@ function Foxpeek.Open()
 		surface.DrawOutlinedRect(0, 0, width, height, 1)
 	end
 	frame.OnClose = function(self)
-		if Foxpeek.Frame == self then Foxpeek.Frame = nil end
+		if Foxpeek.Frame == self then
+			Foxpeek.Frame = nil
+			ApplyOpenTheme = nil
+		end
+	end
+	frame.OnSizeChanged = function(_, width, height)
+		Foxpeek.WindowSize = { width, height }
 	end
 
 	local header = vgui.Create("DPanel", frame)
@@ -231,15 +337,15 @@ function Foxpeek.Open()
 	title:Dock(LEFT)
 	title:DockMargin(4, 0, 0, 0)
 	title:SetWide(190)
-	title:SetText("foxpeek")
+	title:SetText("foxpeek v0.3.3")
 	title:SetFont("Foxpeek.Title")
-	title:SetTextColor(C.text)
+	SetThemeTextColor(title, "text")
 
 	local subtitle = vgui.Create("DLabel", header)
 	subtitle:Dock(FILL)
-	subtitle:SetText("Mounted file browser  /  client-side live editor")
+	subtitle:SetText("Developer warning: experimental build; run trusted Lua only")
 	subtitle:SetFont("Foxpeek.Small")
-	subtitle:SetTextColor(C.muted)
+	SetThemeTextColor(subtitle, "warning")
 
 	local closeButton = vgui.Create("DButton", header)
 	closeButton:Dock(RIGHT)
@@ -247,18 +353,53 @@ function Foxpeek.Open()
 	closeButton:SetWide(36)
 	closeButton:SetText("X")
 	closeButton:SetFont("Foxpeek.Title")
-	closeButton:SetTextColor(C.muted)
+	SetThemeTextColor(closeButton, "muted")
 	closeButton.Paint = function(self, width, height)
 		draw.RoundedBox(6, 0, 0, width, height, self:IsHovered() and C.surfaceRaised or C.surface)
 	end
 	closeButton.DoClick = function() Foxpeek.Close() end
+
+	local pageButton = vgui.Create("DButton", header)
+	pageButton:Dock(RIGHT)
+	pageButton:DockMargin(0, 14, 8, 14)
+	pageButton:SetWide(132)
+	pageButton:SetText("NextBot Tuning")
+	pageButton:SetFont("Foxpeek.Small")
+	SetThemeTextColor(pageButton, "text")
+	pageButton.Paint = function(self, width, height)
+		draw.RoundedBox(6, 0, 0, width, height, self:IsHovered() and C.surfaceRaised or C.surface)
+	end
+
+	local themeButton = vgui.Create("DButton", header)
+	themeButton:Dock(RIGHT)
+	themeButton:DockMargin(0, 14, 8, 14)
+	themeButton:SetWide(100)
+	themeButton:SetFont("Foxpeek.Small")
+	SetThemeTextColor(themeButton, "text")
+	themeButton.Paint = function(self, width, height)
+		draw.RoundedBox(6, 0, 0, width, height, self:IsHovered() and C.surfaceRaised or C.surface)
+	end
+	themeButton.DoClick = function()
+		RunConsoleCommand("foxpeek_theme", C.name == "dark" and "light" or "dark")
+	end
 
 	local content = vgui.Create("DPanel", frame)
 	content:Dock(FILL)
 	content:DockMargin(16, 0, 16, 12)
 	content.Paint = nil
 
-	local browser = vgui.Create("DPanel", content)
+	local filesPage = vgui.Create("DPanel", content)
+	filesPage:Dock(FILL)
+	filesPage.Paint = nil
+
+	local nextbotPage = vgui.Create("DPanel", content)
+	nextbotPage:Dock(FILL)
+	nextbotPage:SetVisible(false)
+	nextbotPage.Paint = function(_, width, height)
+		draw.RoundedBox(7, 0, 0, width, height, C.surface)
+	end
+
+	local browser = vgui.Create("DPanel", filesPage)
 	browser:Dock(LEFT)
 	browser:SetWide(320)
 	browser:DockMargin(0, 0, 12, 0)
@@ -272,7 +413,7 @@ function Foxpeek.Open()
 	browserHeading:SetTall(22)
 	browserHeading:SetText("BROWSE GAME FILES")
 	browserHeading:SetFont("Foxpeek.Small")
-	browserHeading:SetTextColor(C.muted)
+	SetThemeTextColor(browserHeading, "muted")
 
 	local shortcuts = vgui.Create("DPanel", browser)
 	shortcuts:Dock(TOP)
@@ -293,6 +434,7 @@ function Foxpeek.Open()
 	local search
 	local editor
 	local imagePreview
+	local imagePreviewSource
 	local runButton
 	local resetButton
 
@@ -328,7 +470,7 @@ function Foxpeek.Open()
 		button:SetWide(90)
 		button:SetText(currentShortcut.text)
 		button:SetFont("Foxpeek.Small")
-		button:SetTextColor(C.text)
+		SetThemeTextColor(button, "text")
 		button.Paint = function(self, width, height)
 			draw.RoundedBox(5, 0, 0, width, height, self:IsHovered() and C.surfaceRaised or C.background)
 		end
@@ -348,7 +490,7 @@ function Foxpeek.Open()
 	backButton:SetWide(34)
 	backButton:SetText("<")
 	backButton:SetFont("Foxpeek.Title")
-	backButton:SetTextColor(C.text)
+	SetThemeTextColor(backButton, "text")
 	backButton.Paint = function(self, width, height)
 		if self:IsHovered() then draw.RoundedBox(5, 0, 0, width, height, C.surfaceRaised) end
 	end
@@ -362,7 +504,7 @@ function Foxpeek.Open()
 	pathLabel:Dock(FILL)
 	pathLabel:DockMargin(4, 0, 8, 0)
 	pathLabel:SetFont("Foxpeek.Small")
-	pathLabel:SetTextColor(C.muted)
+	SetThemeTextColor(pathLabel, "muted")
 	pathLabel:SetContentAlignment(4)
 
 	search = vgui.Create("DTextEntry", browser)
@@ -372,8 +514,9 @@ function Foxpeek.Open()
 	search:SetFont("Foxpeek.Body")
 	search:SetPlaceholderText("Filter this folder...")
 	search:SetUpdateOnType(true)
-	search:SetTextColor(C.text)
+	SetThemeTextColor(search, "text")
 	search:SetPlaceholderColor(C.muted)
+	search.FoxpeekPlaceholderRole = "muted"
 	search:SetCursorColor(C.accent)
 	search.Paint = function(self, width, height)
 		draw.RoundedBox(5, 0, 0, width, height, C.background)
@@ -385,7 +528,7 @@ function Foxpeek.Open()
 	list:DockMargin(8, 0, 8, 8)
 	StyleScrollPanel(list)
 
-	local editorPanel = vgui.Create("DPanel", content)
+	local editorPanel = vgui.Create("DPanel", filesPage)
 	editorPanel:Dock(FILL)
 	editorPanel.Paint = function(_, width, height)
 		draw.RoundedBox(7, 0, 0, width, height, C.surface)
@@ -401,7 +544,7 @@ function Foxpeek.Open()
 	fileLabel:Dock(FILL)
 	fileLabel:SetText("Choose a readable file")
 	fileLabel:SetFont("Foxpeek.Body")
-	fileLabel:SetTextColor(C.text)
+	SetThemeTextColor(fileLabel, "text")
 	fileLabel:SetContentAlignment(4)
 
 	resetButton = MakeButton(editorHeader, "Reset", function()
@@ -426,16 +569,16 @@ function Foxpeek.Open()
 	status:SetTall(20)
 	status:SetFont("Foxpeek.Small")
 	status:SetText("Read-only mounted files. Live runs affect only this client session.")
-	status:SetTextColor(C.muted)
+	SetThemeTextColor(status, "muted")
 
 	local warning = vgui.Create("DLabel", editorPanel)
 	warning:Dock(BOTTOM)
 	warning:DockMargin(14, 0, 14, 4)
 	warning:SetTall(32)
 	warning:SetWrap(true)
-	warning:SetText("Run Live executes trusted client Lua. Errors are reported, but an infinite loop can still hang the game.")
+	warning:SetText("Developer warning: Run Live executes client Lua directly. Only run code you trust; a bad script can affect your client or hang the game.")
 	warning:SetFont("Foxpeek.Small")
-	warning:SetTextColor(C.warning)
+	SetThemeTextColor(warning, "warning")
 
 	local editorWrap = vgui.Create("DPanel", editorPanel)
 	editorWrap:Dock(FILL)
@@ -451,12 +594,45 @@ function Foxpeek.Open()
 	imagePreview:Dock(FILL)
 	imagePreview:SetAllowLua(false)
 	imagePreview:SetVisible(false)
+	local function UpdateEditorTheme()
+		if not editorReady or not IsValid(editor) then return end
+		local theme = util.TableToJSON({
+			background = CssColor(C.background),
+			surface = CssColor(C.surface),
+			border = CssColor(C.border),
+			text = CssColor(C.text),
+			muted = CssColor(C.muted),
+			accent = CssColor(C.accent),
+			success = CssColor(C.success),
+			warning = CssColor(C.warning),
+			selection = CssColorAlpha(C.accent, 0.35)
+		})
+		if not theme then
+			ErrorNoHalt("[foxpeek] Could not update the editor theme.\n")
+			return
+		end
+		editor:QueueJavascript("window.foxpeekSetTheme(" .. theme .. ");")
+	end
+	local function UpdateImagePreview()
+		if not imagePreviewSource or not IsValid(imagePreview) then return end
+		imagePreview:SetHTML([[
+<!doctype html>
+<html><head><meta charset="utf-8"><style>
+* { box-sizing: border-box; }
+html, body { width:100%; height:100%; margin:0; overflow:hidden; background:]] .. CssColor(C.background) .. [[; }
+body { display:flex; align-items:center; justify-content:center; }
+img { display:block; max-width:100%; max-height:100%; object-fit:contain; }
+</style></head>
+<body><img alt="Mounted image" src="]] .. imagePreviewSource .. [["></body></html>
+]])
+	end
 	editor.OnDocumentReady = function(self)
 		editorReady = true
 		self:AddFunction("foxpeek", "runLive", function(source)
 			if not selectedPath or not IsLuaFile(selectedPath) then return end
 			RunClientCode(source, selectedPath, status)
 		end)
+		UpdateEditorTheme()
 		if originalText ~= nil then SendEditorText(originalText) end
 		runButton:SetEnabled(selectedPath ~= nil and IsLuaFile(selectedPath))
 		resetButton:SetEnabled(originalText ~= nil)
@@ -465,22 +641,27 @@ function Foxpeek.Open()
 <!doctype html>
 <html><head><meta charset="utf-8"><style>
 * { box-sizing: border-box; }
-html, body { width:100%; height:100%; margin:0; overflow:hidden; background:#0e1117; }
-body { color:#e2e8f0; font:14px/19px "Roboto Mono","Courier New",monospace; }
+:root {
+	--editor-background:#0e1117; --editor-surface:#151a22; --editor-border:#394555;
+	--editor-text:#e2e8f0; --editor-muted:#8e99aa; --editor-accent:#64aaff;
+	--editor-success:#a5d6a7; --editor-warning:#e7b879; --editor-selection:rgba(100, 170, 255, .35);
+}
+html, body { width:100%; height:100%; margin:0; overflow:hidden; background:var(--editor-background); }
+body { color:var(--editor-text); font:14px/19px "Roboto Mono","Courier New",monospace; }
 #layout { display:flex; width:100%; height:100%; overflow:hidden; }
-#gutter { position:relative; flex:0 0 52px; overflow:hidden; background:#151a22; color:#8e99aa; text-align:right; }
+#gutter { position:relative; flex:0 0 52px; overflow:hidden; background:var(--editor-surface); color:var(--editor-muted); text-align:right; }
 #numbers { position:absolute; top:0; right:0; margin:0; padding:8px 10px 8px 0; white-space:pre; font:inherit; line-height:19px; }
 #code { position:relative; flex:1; min-width:0; height:100%; overflow:hidden; }
 #highlight, #source { position:absolute; top:0; right:0; bottom:0; left:0; width:100%; height:100%; margin:0; border:0; padding:8px 12px; font:inherit; line-height:19px; tab-size:4; white-space:pre; overflow-wrap:normal; }
-#highlight { color:#e2e8f0; pointer-events:none; overflow:visible; }
-#source { resize:none; outline:none; background:transparent; color:transparent; -webkit-text-fill-color:transparent; caret-color:#e2e8f0; overflow:auto; }
-#source::selection { background:rgba(100,170,255,.35); }
-.comment { color:#7f8c9f; } .string { color:#a5d6a7; } .keyword { color:#8bbcff; }
-.number { color:#e7b879; }
+#highlight { color:var(--editor-text); pointer-events:none; overflow:visible; }
+#source { resize:none; outline:none; background:transparent; color:transparent; -webkit-text-fill-color:transparent; caret-color:var(--editor-text); overflow:auto; }
+#source::selection { background:var(--editor-selection); }
+.comment { color:var(--editor-muted); } .string { color:var(--editor-success); } .keyword { color:var(--editor-accent); }
+.number { color:var(--editor-warning); }
 ::-webkit-scrollbar { width:9px; height:9px; }
-::-webkit-scrollbar-track { background:#151a22; }
-::-webkit-scrollbar-thumb { background:#394555; border-radius:5px; }
-::-webkit-scrollbar-thumb:hover { background:#64aaff; }
+::-webkit-scrollbar-track { background:var(--editor-surface); }
+::-webkit-scrollbar-thumb { background:var(--editor-border); border-radius:5px; }
+::-webkit-scrollbar-thumb:hover { background:var(--editor-accent); }
 </style></head>
 <body><div id="layout">
 <div id="gutter"><pre id="numbers">1</pre></div>
@@ -490,6 +671,18 @@ body { color:#e2e8f0; font:14px/19px "Roboto Mono","Courier New",monospace; }
 	var source = document.getElementById("source");
 	var highlight = document.getElementById("highlight");
 	var numbers = document.getElementById("numbers");
+	window.foxpeekSetTheme = function(theme) {
+		var root = document.documentElement.style;
+		root.setProperty("--editor-background", theme.background);
+		root.setProperty("--editor-surface", theme.surface);
+		root.setProperty("--editor-border", theme.border);
+		root.setProperty("--editor-text", theme.text);
+		root.setProperty("--editor-muted", theme.muted);
+		root.setProperty("--editor-accent", theme.accent);
+		root.setProperty("--editor-success", theme.success);
+		root.setProperty("--editor-warning", theme.warning);
+		root.setProperty("--editor-selection", theme.selection);
+	};
 	var tokenPattern = /(--[^\n]*|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\b(?:and|break|continue|do|else|elseif|end|false|for|function|if|in|local|nil|not|or|repeat|return|then|true|until|while)\b|\b\d+(?:\.\d+)?\b)/g;
 	var keywords = /^(and|break|continue|do|else|elseif|end|false|for|function|if|in|local|nil|not|or|repeat|return|then|true|until|while)$/;
 
@@ -546,6 +739,198 @@ body { color:#e2e8f0; font:14px/19px "Roboto Mono","Courier New",monospace; }
 </script></body></html>
 ]])
 
+	local nextbotHeading = vgui.Create("DLabel", nextbotPage)
+	nextbotHeading:Dock(TOP)
+	nextbotHeading:DockMargin(14, 12, 14, 4)
+	nextbotHeading:SetTall(24)
+	nextbotHeading:SetText("SERVER NEXTBOT TUNING")
+	nextbotHeading:SetFont("Foxpeek.Small")
+	SetThemeTextColor(nextbotHeading, "muted")
+
+	local nextbotInfo = vgui.Create("DLabel", nextbotPage)
+	nextbotInfo:Dock(TOP)
+	nextbotInfo:DockMargin(14, 0, 14, 8)
+	nextbotInfo:SetTall(44)
+	nextbotInfo:SetWrap(true)
+	nextbotInfo:SetText("For servers you control; requires Foxpeek installed server-side and admin access. Speed changes the NextBot locomotor; hull scale changes physical collision bounds. Attack reach and damage hitboxes are bot-specific and are not changed here.")
+	nextbotInfo:SetFont("Foxpeek.Small")
+	SetThemeTextColor(nextbotInfo, "warning")
+
+	local nextbotStatus = vgui.Create("DLabel", nextbotPage)
+	nextbotStatus:Dock(BOTTOM)
+	nextbotStatus:DockMargin(14, 4, 14, 12)
+	nextbotStatus:SetTall(20)
+	nextbotStatus:SetFont("Foxpeek.Small")
+	nextbotStatus:SetText("Open this page to request the server's NextBot list.")
+	SetThemeTextColor(nextbotStatus, "muted")
+
+	local nextbotList = vgui.Create("DListView", nextbotPage)
+	nextbotList:Dock(LEFT)
+	nextbotList:DockMargin(12, 0, 10, 8)
+	nextbotList:SetWide(390)
+	nextbotList.Paint = function(_, width, height)
+		draw.RoundedBox(5, 0, 0, width, height, C.background)
+	end
+	nextbotList:AddColumn("ID"):SetFixedWidth(48)
+	nextbotList:AddColumn("Class")
+	nextbotList:AddColumn("Model")
+
+	local nextbotControls = vgui.Create("DPanel", nextbotPage)
+	nextbotControls:Dock(FILL)
+	nextbotControls:DockMargin(0, 0, 14, 8)
+	nextbotControls.Paint = function(_, width, height)
+		draw.RoundedBox(5, 0, 0, width, height, C.background)
+	end
+
+	local selectedBotLabel = vgui.Create("DLabel", nextbotControls)
+	selectedBotLabel:Dock(TOP)
+	selectedBotLabel:DockMargin(12, 10, 12, 8)
+	selectedBotLabel:SetTall(24)
+	selectedBotLabel:SetText("Select a NextBot")
+	selectedBotLabel:SetFont("Foxpeek.Body")
+	SetThemeTextColor(selectedBotLabel, "text")
+
+	local speedSlider = vgui.Create("DNumSlider", nextbotControls)
+	speedSlider:Dock(TOP)
+	speedSlider:DockMargin(10, 0, 10, 0)
+	speedSlider:SetText("Movement speed")
+	speedSlider:SetMin(0)
+	speedSlider:SetMax(1500)
+	speedSlider:SetDecimals(0)
+	speedSlider:SetValue(300)
+	StyleNumberSlider(speedSlider)
+
+	local hullSlider = vgui.Create("DNumSlider", nextbotControls)
+	hullSlider:Dock(TOP)
+	hullSlider:DockMargin(10, 0, 10, 0)
+	hullSlider:SetText("Collision hull scale")
+	hullSlider:SetMin(0.1)
+	hullSlider:SetMax(5)
+	hullSlider:SetDecimals(1)
+	hullSlider:SetValue(1)
+	StyleNumberSlider(hullSlider)
+
+	local nextbotButtons = vgui.Create("DPanel", nextbotControls)
+	nextbotButtons:Dock(TOP)
+	nextbotButtons:DockMargin(12, 6, 4, 6)
+	nextbotButtons:SetTall(34)
+	nextbotButtons.Paint = nil
+
+	local selectedBot
+	local function SendNextBotMessage(action, botIndex, speed, hullScale)
+		if (util.NetworkStringToID(NEXTBOT_NET_MESSAGE) or 0) == 0 then
+			SetStatus(nextbotStatus, "Foxpeek NextBot support is not installed on this server.", C.error)
+			return false
+		end
+		net.Start(NEXTBOT_NET_MESSAGE)
+		net.WriteUInt(action, 3)
+		if botIndex then
+			net.WriteUInt(botIndex, 16)
+		end
+		if speed ~= nil and hullScale ~= nil then
+			net.WriteFloat(speed)
+			net.WriteFloat(hullScale)
+		end
+		net.SendToServer()
+		return true
+	end
+
+	local function RefreshNextBots()
+		SetStatus(nextbotStatus, "Requesting NextBots from the server...", C.muted)
+		SendNextBotMessage(0)
+	end
+
+	MakeButton(nextbotButtons, "Refresh", RefreshNextBots):Dock(LEFT)
+	local applyBotButton = MakeButton(nextbotButtons, "Apply", function()
+		if not selectedBot then
+			SetStatus(nextbotStatus, "Select a NextBot first.", C.warning)
+			return
+		end
+		if SendNextBotMessage(1, selectedBot.index, speedSlider:GetValue(), hullSlider:GetValue()) then
+			SetStatus(nextbotStatus, "Sending settings to the server...", C.muted)
+		end
+	end, true)
+	applyBotButton:Dock(LEFT)
+	local resetBotButton = MakeButton(nextbotButtons, "Reset", function()
+		if not selectedBot then
+			SetStatus(nextbotStatus, "Select a NextBot first.", C.warning)
+			return
+		end
+		if SendNextBotMessage(2, selectedBot.index) then
+			SetStatus(nextbotStatus, "Resetting this NextBot...", C.muted)
+		end
+	end)
+	resetBotButton:Dock(LEFT)
+
+	local botRows = {}
+	nextbotList.OnRowSelected = function(_, _, row)
+		local bot = botRows[tonumber(row:GetColumnText(1))]
+		if not bot then return end
+		selectedBot = bot
+		selectedBotLabel:SetText(bot.class .. "  (ID " .. bot.index .. ")")
+		speedSlider:SetValue(bot.speed)
+		hullSlider:SetValue(bot.hullScale)
+	end
+
+	local function SetPage(showNextBots)
+		filesPage:SetVisible(not showNextBots)
+		nextbotPage:SetVisible(showNextBots)
+		pageButton:SetText(showNextBots and "File Browser" or "NextBot Tuning")
+		if showNextBots then RefreshNextBots() end
+	end
+	pageButton.DoClick = function()
+		SetPage(not nextbotPage:IsVisible())
+	end
+
+	ApplyOpenTheme = function()
+		if not IsValid(frame) then return end
+		ApplyThemeColors(frame)
+		themeButton:SetText("Theme: " .. (C.name == "dark" and "Dark" or "Light"))
+		if IsValid(search) then search:SetCursorColor(C.accent) end
+		UpdateEditorTheme()
+		UpdateImagePreview()
+	end
+	ApplyOpenTheme()
+
+	net.Receive(NEXTBOT_NET_MESSAGE, function()
+		if not IsValid(nextbotList) then return end
+		local response = net.ReadUInt(3)
+		if response == 3 then
+			local count = net.ReadUInt(8)
+			local truncated = net.ReadBool()
+			nextbotList:Clear()
+			botRows = {}
+			selectedBot = nil
+			selectedBotLabel:SetText("Select a NextBot")
+			for _ = 1, count do
+				local bot = {
+					index = net.ReadUInt(16),
+					class = net.ReadString(),
+					model = net.ReadString(),
+					speed = net.ReadFloat(),
+					hullScale = net.ReadFloat()
+				}
+				botRows[bot.index] = bot
+				local row = nextbotList:AddLine(bot.index, bot.class, bot.model)
+				row.Paint = function(self, width, height)
+					local color = self:IsLineSelected() and C.selectedSurface
+						or self:IsHovered() and C.surfaceRaised
+						or C.background
+					draw.RoundedBox(3, 0, 0, width, height, color)
+				end
+			end
+			local message = count == 0 and "No NextBots were found on the server."
+				or truncated and "Showing the first 255 NextBots."
+				or "Select a NextBot to edit its settings."
+			SetStatus(nextbotStatus, message, C.muted)
+		elseif response == 4 then
+			local success = net.ReadBool()
+			local message = net.ReadString()
+			SetStatus(nextbotStatus, message, success and C.success or C.error)
+			if success then RefreshNextBots() end
+		end
+	end)
+
 	local function FilterEntries(query)
 		query = string.Trim(string.lower(query or ""))
 		if query == "" then return entries end
@@ -569,7 +954,7 @@ body { color:#e2e8f0; font:14px/19px "Roboto Mono","Courier New",monospace; }
 			empty:SetTall(28)
 			empty:SetText(#entries == 0 and "No mounted files in this folder." or "No matches.")
 			empty:SetFont("Foxpeek.Small")
-			empty:SetTextColor(C.muted)
+			SetThemeTextColor(empty, "muted")
 			return
 		end
 
@@ -583,7 +968,7 @@ body { color:#e2e8f0; font:14px/19px "Roboto Mono","Courier New",monospace; }
 			row:SetCursor("hand")
 			row.Paint = function(self, width, height)
 				local background = self:IsHovered() and C.surfaceRaised or C.surface
-				if selectedPath == currentEntry.path then background = Color(35, 54, 76) end
+				if selectedPath == currentEntry.path then background = C.selectedSurface end
 				draw.RoundedBox(5, 0, 0, width, height, background)
 				if not currentEntry.thumbnail then
 					local marker = currentEntry.directory and ">" or "-"
@@ -673,21 +1058,13 @@ body { color:#e2e8f0; font:14px/19px "Roboto Mono","Courier New",monospace; }
 
 			selectedPath = entry.path
 			originalText = nil
+			imagePreviewSource = "data:" .. imageMimeType .. ";base64," .. encodedImage
 			fileLabel:SetText(entry.path)
 			runButton:SetEnabled(false)
 			resetButton:SetEnabled(false)
 			warning:SetVisible(false)
 			editor:SetVisible(false)
-			imagePreview:SetHTML([[
-<!doctype html>
-<html><head><meta charset="utf-8"><style>
-* { box-sizing: border-box; }
-html, body { width:100%; height:100%; margin:0; overflow:hidden; background:#0e1117; }
-body { display:flex; align-items:center; justify-content:center; }
-img { display:block; max-width:100%; max-height:100%; object-fit:contain; }
-</style></head>
-<body><img alt="Mounted image" src="data:]] .. imageMimeType .. [[;base64,]] .. encodedImage .. [["></body></html>
-]])
+			UpdateImagePreview()
 			imagePreview:SetVisible(true)
 			SetStatus(status, "Viewing a mounted image. It is not modified on disk.", C.muted)
 			RenderEntries()
@@ -695,6 +1072,7 @@ img { display:block; max-width:100%; max-height:100%; object-fit:contain; }
 		end
 
 		imagePreview:SetVisible(false)
+		imagePreviewSource = nil
 		editor:SetVisible(true)
 		warning:SetVisible(true)
 		selectedPath = entry.path
@@ -740,7 +1118,7 @@ local function AddContextMenuButton()
 		button:SetTooltip("Toggle FoxPeek")
 		button.DoClick = Foxpeek.Toggle
 		button.Paint = function(self, width, height)
-			local color = self:IsHovered() and Color(39, 48, 61) or C.surfaceRaised
+			local color = self:IsHovered() and C.hoverSurface or C.surfaceRaised
 			draw.RoundedBox(6, 0, 0, width, height, color)
 			surface.SetDrawColor(C.border)
 			surface.DrawOutlinedRect(0, 0, width, height, 1)
