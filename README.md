@@ -4,7 +4,7 @@
   <img src="./foxpeek%20banner" alt="foxpeek logo" width="100%">
 </p>
 
-foxpeek v0.4.2 is a Garry's Mod addon for browsing mounted game files, testing
+foxpeek v0.4.3 is a Garry's Mod addon for browsing mounted game files, testing
 GLua edits, and tuning compatible NextBots and SWEPs through a customizable
 Derma interface. It includes a searchable file browser, live Lua editor,
 light and dark themes, server activity and packet-metadata views, a resizable

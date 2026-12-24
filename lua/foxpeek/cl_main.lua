@@ -225,8 +225,7 @@ local function MakeButton(parent, text, onClick, accent)
 	return button
 end
 
-local function StyleScrollPanel(panel)
-	local bar = panel:GetVBar()
+local function StyleScrollBar(bar)
 	bar:SetWide(8)
 	bar.Paint = function(_, width, height)
 		draw.RoundedBox(4, 0, 0, width, height, C.surface)
@@ -236,6 +235,10 @@ local function StyleScrollPanel(panel)
 	bar.btnGrip.Paint = function(self, width, height)
 		draw.RoundedBox(4, 1, 0, width - 2, height, self:IsHovered() and C.accent or C.border)
 	end
+end
+
+local function StyleScrollPanel(panel)
+	StyleScrollBar(panel:GetVBar())
 end
 
 local function AnimatePanelIn(panel)
@@ -392,7 +395,7 @@ function Foxpeek.Open()
 	title:Dock(LEFT)
 	title:DockMargin(4, 0, 0, 0)
 	title:SetWide(190)
-	title:SetText("foxpeek v0.4.2")
+	title:SetText("foxpeek v0.4.3")
 	title:SetFont("Foxpeek.Title")
 	SetThemeTextColor(title, "text")
 
@@ -665,7 +668,7 @@ function Foxpeek.Open()
 		end
 		local firstColumnControl = list:AddColumn(firstColumn)
 		list:AddColumn(secondColumn)
-		StyleScrollPanel(list)
+		StyleScrollBar(list.VBar)
 		activityLists[#activityLists + 1] = list
 		activityColumns[#activityColumns + 1] = {
 			control = firstColumnControl,
@@ -761,7 +764,7 @@ function Foxpeek.Open()
 		LayoutPacketColumns(width)
 	end
 	LayoutPacketColumns(packetList:GetWide())
-	StyleScrollPanel(packetList)
+	StyleScrollBar(packetList.VBar)
 
 	local function RenderPacketLog()
 		if not IsValid(packetList) then return end
