@@ -4,11 +4,11 @@
   <img src="./foxpeek%20banner" alt="foxpeek logo" width="100%">
 </p>
 
-foxpeek v0.4.1 is a Garry's Mod addon for browsing mounted game files, testing
+foxpeek v0.4.2 is a Garry's Mod addon for browsing mounted game files, testing
 GLua edits, and tuning compatible NextBots and SWEPs through a customizable
 Derma interface. It includes a searchable file browser, live Lua editor,
-light and dark themes, a resizable window, and optional server-side tuning
-controls.
+light and dark themes, server activity and packet-metadata views, a resizable
+window, and optional server-side tuning controls.
 
 > **Developer warning — heavy development:** FoxPeek is experimental and
 > actively changing. Features may be incomplete or unstable; test on a
@@ -91,8 +91,9 @@ the game.
 - Use the **Settings** tab to switch between dark and light mode. Your theme
   preference is saved in the client's Garry's Mod settings. The language
   setting is included there; English is currently the only available language.
-- Use the **Files**, **NextBots**, **SWEPs**, and **Settings** tabs to move
-  between pages. Page changes and file previews use a subtle fade transition.
+- Use the **Files**, **NextBots**, **SWEPs**, **Model Scale**, **Activity**,
+  **Packets**, and **Settings** tabs to move between pages. Page changes and
+  file previews use a subtle fade transition.
 - Resize the Foxpeek window by dragging its bottom-right corner. Its size is
   remembered while the game session is running.
 - Select **NextBot Tuning** in the Foxpeek window to view NextBots on the
@@ -110,6 +111,15 @@ the game.
   the server, including players. Any connected player can set or reset an
   entity's model and collision bounds from 0.1x to 5x; some physics meshes may
   retain their original shape. Changes last for the entity's current lifetime.
+- Select **Activity** to view mounted Workshop addons, entities created after
+  map initialization (excluding players and original map entities), and recent
+  server-side sound events. FoxPeek must also be installed server-side. Sound
+  entries show emitted events, not a guarantee that a sound is still playing;
+  only the latest 100 events are retained.
+- Select **Packets** to inspect metadata for FoxPeek's own client-server network
+  messages: direction, message name, size, and time. Packet contents are not
+  recorded; the latest 200 messages are retained locally for the current client
+  session.
 
 Mounted files are opened read-only: foxpeek never changes mounted game content.
 A live run changes only the running client session; it does not update packed

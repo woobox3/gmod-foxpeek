@@ -3,17 +3,146 @@ if CLIENT then return end
 local NET_MESSAGE = "foxpeek_nextbot_settings"
 local SWEP_NET_MESSAGE = "foxpeek_swep_settings"
 local MODEL_SCALE_NET_MESSAGE = "foxpeek_model_scale"
+local ACTIVITY_NET_MESSAGE = "foxpeek_server_activity"
 local MAX_LISTED_NEXTBOTS = 255
 local MAX_LISTED_SWEP_CLASSES = 255
 local MAX_LISTED_MODEL_ENTITIES = 255
+local MAX_ACTIVITY_ADDONS = 255
+local MAX_ACTIVITY_ENTITIES = 200
+local MAX_ACTIVITY_SOUNDS = 100
 local overrides = setmetatable({}, { __mode = "k" })
 local swepOverrides = {}
 local swepOriginals = setmetatable({}, { __mode = "k" })
 local modelScaleOriginals = setmetatable({}, { __mode = "k" })
+local spawnedEntities = setmetatable({}, { __mode = "k" })
+local soundEvents = {}
+local droppedSoundEvents = 0
+local mapEntitiesInitialized = false
 
 util.AddNetworkString(NET_MESSAGE)
 util.AddNetworkString(SWEP_NET_MESSAGE)
 util.AddNetworkString(MODEL_SCALE_NET_MESSAGE)
+util.AddNetworkString(ACTIVITY_NET_MESSAGE)
+
+hook.Add("InitPostEntity", "Foxpeek.ActivityReady", function()
+	mapEntitiesInitialized = true
+end)
+
+hook.Add("OnEntityCreated", "Foxpeek.ActivityEntities", function(entity)
+	if mapEntitiesInitialized then
+		spawnedEntities[entity] = true
+	end
+end)
+
+hook.Add("EntityRemoved", "Foxpeek.ActivityEntities", function(entity)
+	spawnedEntities[entity] = nil
+end)
+
+hook.Add("EntityEmitSound", "Foxpeek.ActivitySounds", function(soundData)
+	local name = soundData.SoundName
+	if not isstring(name) or name == "" then return end
+
+	local source = soundData.Entity
+	local sourceIndex = IsValid(source) and source:EntIndex() or 0
+	local sourceClass = IsValid(source) and source:GetClass() or ""
+	soundEvents[#soundEvents + 1] = {
+		name = string.sub(name, 1, 192),
+		sourceIndex = sourceIndex,
+		sourceClass = string.sub(sourceClass, 1, 64),
+		time = CurTime()
+	}
+	if #soundEvents > MAX_ACTIVITY_SOUNDS then
+		table.remove(soundEvents, 1)
+		droppedSoundEvents = droppedSoundEvents + 1
+	end
+end)
+
+local function GetActivityEntityKind(entity, class)
+	if entity:IsNextBot() then return "NextBot" end
+	if entity:IsNPC() then return "NPC" end
+	if entity:IsWeapon() then return "Weapon" end
+	if entity:IsVehicle() then return "Vehicle" end
+	if string.sub(class, 1, 5) == "prop_" then return "Prop" end
+	return "Entity"
+end
+
+local function SendActivityAddons(player)
+	local addons = {}
+	for _, addon in ipairs(engine.GetAddons()) do
+		if addon.mounted then
+			local title = tostring(addon.title or addon.wsid or "Unknown addon")
+			addons[#addons + 1] = {
+				title = title,
+				id = tostring(addon.wsid or addon.contentid or "")
+			}
+		end
+	end
+	table.sort(addons, function(left, right)
+		return string.lower(left.title) < string.lower(right.title)
+	end)
+
+	local count = math.min(#addons, MAX_ACTIVITY_ADDONS)
+	net.Start(ACTIVITY_NET_MESSAGE)
+	net.WriteUInt(1, 2)
+	net.WriteUInt(count, 8)
+	net.WriteBool(#addons > count)
+	for index = 1, count do
+		local addon = addons[index]
+		net.WriteString(string.sub(addon.title, 1, 128))
+		net.WriteString(string.sub(addon.id, 1, 20))
+	end
+	net.Send(player)
+end
+
+local function SendActivityEntities(player)
+	local entities = {}
+	for entity in pairs(spawnedEntities) do
+		if IsValid(entity) and not entity:IsWorld() and not entity:IsPlayer() then
+			entities[#entities + 1] = entity
+		end
+	end
+	table.sort(entities, function(left, right)
+		return left:EntIndex() < right:EntIndex()
+	end)
+
+	local count = math.min(#entities, MAX_ACTIVITY_ENTITIES)
+	net.Start(ACTIVITY_NET_MESSAGE)
+	net.WriteUInt(2, 2)
+	net.WriteUInt(count, 8)
+	net.WriteBool(#entities > count)
+	for index = 1, count do
+		local entity = entities[index]
+		local class = entity:GetClass() or "unknown"
+		net.WriteUInt(entity:EntIndex(), 16)
+		net.WriteString(GetActivityEntityKind(entity, class))
+		net.WriteString(string.sub(class, 1, 64))
+		net.WriteString(string.sub(entity:GetModel() or "", 1, 128))
+	end
+	net.Send(player)
+end
+
+local function SendActivitySounds(player)
+	local count = #soundEvents
+	net.Start(ACTIVITY_NET_MESSAGE)
+	net.WriteUInt(3, 2)
+	net.WriteUInt(count, 8)
+	net.WriteBool(droppedSoundEvents > 0)
+	for index = count, 1, -1 do
+		local event = soundEvents[index]
+		net.WriteString(event.name)
+		net.WriteUInt(event.sourceIndex, 16)
+		net.WriteString(event.sourceClass)
+		net.WriteFloat(math.max(0, CurTime() - event.time))
+	end
+	net.Send(player)
+end
+
+net.Receive(ACTIVITY_NET_MESSAGE, function(_, player)
+	if not IsValid(player) or net.ReadUInt(2) ~= 0 then return end
+	SendActivityAddons(player)
+	SendActivityEntities(player)
+	SendActivitySounds(player)
+end)
 
 local function IsAuthorized(player)
 	return IsValid(player) and (player:IsAdmin() or game.SinglePlayer())

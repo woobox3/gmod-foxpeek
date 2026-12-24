@@ -23,11 +23,11 @@ local THEME_PALETTES = {
 		surface = Color(255, 255, 255),
 		surfaceRaised = Color(229, 235, 243),
 		border = Color(196, 205, 216),
-		text = Color(25, 30, 38),
+		text = Color(0, 0, 0),
 		muted = Color(100, 113, 130),
 		accent = Color(45, 112, 205),
 		accentHover = Color(65, 130, 220),
-		accentText = Color(25, 30, 38),
+		accentText = Color(0, 0, 0),
 		hoverSurface = Color(214, 224, 237),
 		selectedSurface = Color(203, 221, 245),
 		success = Color(35, 130, 82),
@@ -59,9 +59,14 @@ end, "Foxpeek.Theme")
 
 local MAX_FILE_SIZE = 512 * 1024
 local MAX_IMAGE_SIZE = 8 * 1024 * 1024
+local MAX_PACKET_LOG = 200
 local NEXTBOT_NET_MESSAGE = "foxpeek_nextbot_settings"
 local SWEP_NET_MESSAGE = "foxpeek_swep_settings"
 local MODEL_SCALE_NET_MESSAGE = "foxpeek_model_scale"
+local ACTIVITY_NET_MESSAGE = "foxpeek_server_activity"
+local packetLog = {}
+local OnPacketLogged
+local packetUpdateScheduled = false
 local READABLE_EXTENSIONS = {
 	cfg = true,
 	csv = true,
@@ -112,11 +117,14 @@ surface.CreateFont("Foxpeek.Small", {
 local function SetStatus(label, message, color)
 	if IsValid(label) then
 		label:SetText(message)
-		local role = "muted"
-		for _, candidate in ipairs({ "muted", "success", "warning", "error" }) do
-			if color == C[candidate] then
-				role = candidate
-				break
+		local role = label.FoxpeekTextRole
+		if not role then
+			role = "muted"
+			for _, candidate in ipairs({ "muted", "success", "warning", "error" }) do
+				if color == C[candidate] then
+					role = candidate
+					break
+				end
 			end
 		end
 		label.FoxpeekTextRole = role
@@ -127,6 +135,32 @@ end
 local function SetThemeTextColor(panel, role)
 	panel.FoxpeekTextRole = role
 	panel:SetTextColor(C[role])
+end
+
+local function RecordPacket(direction, name, sizeBytes)
+	local entry = {
+		time = os.date("%H:%M:%S"),
+		direction = direction,
+		name = name,
+		sizeBytes = math.max(0, math.ceil(tonumber(sizeBytes) or 0))
+	}
+	packetLog[#packetLog + 1] = entry
+	if #packetLog > MAX_PACKET_LOG then
+		table.remove(packetLog, 1)
+	end
+	if OnPacketLogged and not packetUpdateScheduled then
+		packetUpdateScheduled = true
+		timer.Simple(0, function()
+			packetUpdateScheduled = false
+			if OnPacketLogged then OnPacketLogged() end
+		end)
+	end
+end
+
+local function SendTrackedPacket(name)
+	local sizeBytes = net.BytesWritten()
+	net.SendToServer()
+	RecordPacket("Client -> Server", name, sizeBytes)
 end
 
 local function CssColor(color)
@@ -358,7 +392,7 @@ function Foxpeek.Open()
 	title:Dock(LEFT)
 	title:DockMargin(4, 0, 0, 0)
 	title:SetWide(190)
-	title:SetText("foxpeek v0.4.1")
+	title:SetText("foxpeek v0.4.2")
 	title:SetFont("Foxpeek.Title")
 	SetThemeTextColor(title, "text")
 
@@ -394,16 +428,18 @@ function Foxpeek.Open()
 	local tabButtons = {}
 	for _, tab in ipairs({
 		{ page = "files", text = "Files" },
-		{ page = "nextbots", text = "NextBots" },
+		{ page = "nextbots", text = frame:GetWide() < 500 and "Bots" or "NextBots" },
 		{ page = "sweps", text = "SWEPs" },
-		{ page = "modelscale", text = "Model Scale" },
+		{ page = "modelscale", text = frame:GetWide() < 600 and "Scale" or "Model Scale" },
+		{ page = "activity", text = "Activity" },
+		{ page = "packets", text = "Packets" },
 		{ page = "settings", text = "Settings" }
 	}) do
 		local currentTab = tab
 		local button = vgui.Create("DButton", navigation)
 		button:Dock(LEFT)
 		button:DockMargin(5, 4, 2, 4)
-		button:SetWide(math.floor(math.min(88, (frame:GetWide() - 67) / 5)))
+		button:SetWide(math.floor(math.min(88, (frame:GetWide() - 81) / 7)))
 		button:SetText("")
 		button:SetCursor("hand")
 		button.Paint = function(self, width, height)
@@ -447,6 +483,20 @@ function Foxpeek.Open()
 	modelScalePage:Dock(FILL)
 	modelScalePage:SetVisible(false)
 	modelScalePage.Paint = function(_, width, height)
+		draw.RoundedBox(7, 0, 0, width, height, C.surface)
+	end
+
+	local activityPage = vgui.Create("DPanel", content)
+	activityPage:Dock(FILL)
+	activityPage:SetVisible(false)
+	activityPage.Paint = function(_, width, height)
+		draw.RoundedBox(7, 0, 0, width, height, C.surface)
+	end
+
+	local packetsPage = vgui.Create("DPanel", content)
+	packetsPage:Dock(FILL)
+	packetsPage:SetVisible(false)
+	packetsPage.Paint = function(_, width, height)
 		draw.RoundedBox(7, 0, 0, width, height, C.surface)
 	end
 
@@ -499,6 +549,7 @@ function Foxpeek.Open()
 		local button = MakeButton(themeOptions, label, function()
 			RunConsoleCommand("foxpeek_theme", theme)
 		end)
+		button:SetText("")
 		button:Dock(LEFT)
 		button:SetWide(92)
 		button:DockMargin(0, 0, 8, 0)
@@ -557,6 +608,195 @@ function Foxpeek.Open()
 	languageNote:SetText("English is currently the only available language.")
 	languageNote:SetFont("Foxpeek.Small")
 	SetThemeTextColor(languageNote, "muted")
+
+	local activityHeading = vgui.Create("DLabel", activityPage)
+	activityHeading:Dock(TOP)
+	activityHeading:DockMargin(14, 12, 14, 4)
+	activityHeading:SetTall(24)
+	activityHeading:SetText("SERVER ACTIVITY")
+	activityHeading:SetFont("Foxpeek.Small")
+	SetThemeTextColor(activityHeading, "text")
+
+	local activityInfo = vgui.Create("DLabel", activityPage)
+	activityInfo:Dock(TOP)
+	activityInfo:DockMargin(14, 0, 14, 8)
+	activityInfo:SetTall(44)
+	activityInfo:SetWrap(true)
+	activityInfo:SetText("Requires FoxPeek installed server-side. Lists mounted Workshop addons, spawned entities, and recent server-side sound events; emissions do not prove a sound is still playing.")
+	activityInfo:SetFont("Foxpeek.Small")
+	SetThemeTextColor(activityInfo, "text")
+
+	local activityActions = vgui.Create("DPanel", activityPage)
+	activityActions:Dock(TOP)
+	activityActions:DockMargin(14, 0, 14, 8)
+	activityActions:SetTall(34)
+	activityActions.Paint = nil
+
+	local activityLists = {}
+	local activityStatus
+
+	local activityContent = vgui.Create("DPanel", activityPage)
+	activityContent:Dock(FILL)
+	activityContent:DockMargin(12, 0, 12, 10)
+	activityContent.Paint = nil
+
+	local activitySections = {}
+	local activityColumns = {}
+	local function CreateActivitySection(title, firstColumn, firstColumnRatio, secondColumn)
+		local section = vgui.Create("DPanel", activityContent)
+		section:Dock(LEFT)
+		section:DockMargin(0, 0, 8, 0)
+		section.Paint = nil
+		activitySections[#activitySections + 1] = section
+
+		local heading = vgui.Create("DLabel", section)
+		heading:Dock(TOP)
+		heading:DockMargin(2, 4, 2, 4)
+		heading:SetTall(22)
+		heading:SetText(title)
+		heading:SetFont("Foxpeek.Body")
+		SetThemeTextColor(heading, "text")
+
+		local list = vgui.Create("DListView", section)
+		list:Dock(FILL)
+		list:DockMargin(0, 0, 0, 4)
+		list.Paint = function(_, width, height)
+			draw.RoundedBox(5, 0, 0, width, height, C.background)
+		end
+		local firstColumnControl = list:AddColumn(firstColumn)
+		list:AddColumn(secondColumn)
+		StyleScrollPanel(list)
+		activityLists[#activityLists + 1] = list
+		activityColumns[#activityColumns + 1] = {
+			control = firstColumnControl,
+			ratio = firstColumnRatio
+		}
+		return list
+	end
+
+	local addonActivityList = CreateActivitySection("Mounted addons", "Addon", 0.55, "Workshop ID")
+	local entityActivityList = CreateActivitySection("Spawned entities", "Type", 0.34, "Entity")
+	local soundActivityList = CreateActivitySection("Recent sound events", "Sound", 0.58, "Source")
+
+	local function LayoutActivitySections(width)
+		if width <= 0 then width = frame:GetWide() - 56 end
+		local sectionWidth = math.floor((width - 24) / 3)
+		for index, section in ipairs(activitySections) do
+			section:SetWide(sectionWidth)
+			local column = activityColumns[index]
+			column.control:SetFixedWidth(math.max(56, math.floor(sectionWidth * column.ratio)))
+		end
+	end
+	activityContent.OnSizeChanged = function(_, width)
+		LayoutActivitySections(width)
+	end
+	LayoutActivitySections(activityContent:GetWide())
+
+	local function RefreshActivity()
+		if not IsValid(activityStatus) then return end
+		for _, list in ipairs(activityLists) do
+			list:Clear()
+		end
+		SetStatus(activityStatus, "Requesting server activity...", C.text)
+		net.Start(ACTIVITY_NET_MESSAGE)
+		net.WriteUInt(0, 2)
+		SendTrackedPacket(ACTIVITY_NET_MESSAGE)
+	end
+
+	local refreshActivityButton = MakeButton(activityActions, "Refresh", RefreshActivity)
+	refreshActivityButton:Dock(LEFT)
+	activityStatus = vgui.Create("DLabel", activityActions)
+	activityStatus:Dock(FILL)
+	activityStatus:DockMargin(8, 0, 0, 0)
+	activityStatus:SetFont("Foxpeek.Small")
+	activityStatus:SetText("Select Refresh to request a server snapshot.")
+	SetThemeTextColor(activityStatus, "text")
+
+	local packetsHeading = vgui.Create("DLabel", packetsPage)
+	packetsHeading:Dock(TOP)
+	packetsHeading:DockMargin(14, 12, 14, 4)
+	packetsHeading:SetTall(24)
+	packetsHeading:SetText("PACKETS")
+	packetsHeading:SetFont("Foxpeek.Small")
+	SetThemeTextColor(packetsHeading, "text")
+
+	local packetsInfo = vgui.Create("DLabel", packetsPage)
+	packetsInfo:Dock(TOP)
+	packetsInfo:DockMargin(14, 0, 14, 8)
+	packetsInfo:SetTall(44)
+	packetsInfo:SetWrap(true)
+	packetsInfo:SetText("Monitors FoxPeek network messages in both directions. Only message names, direction, size, and time are recorded; packet contents are not stored.")
+	packetsInfo:SetFont("Foxpeek.Small")
+	SetThemeTextColor(packetsInfo, "text")
+
+	local packetsActions = vgui.Create("DPanel", packetsPage)
+	packetsActions:Dock(TOP)
+	packetsActions:DockMargin(14, 0, 14, 8)
+	packetsActions:SetTall(34)
+	packetsActions.Paint = nil
+
+	local packetStatus
+	local packetList = vgui.Create("DListView", packetsPage)
+	packetList:Dock(FILL)
+	packetList:DockMargin(12, 0, 12, 10)
+	packetList.Paint = function(_, width, height)
+		draw.RoundedBox(5, 0, 0, width, height, C.background)
+	end
+	local packetTimeColumn = packetList:AddColumn("Time")
+	local packetDirectionColumn = packetList:AddColumn("Direction")
+	local packetNameColumn = packetList:AddColumn("Message")
+	local packetSizeColumn = packetList:AddColumn("Size")
+	local function LayoutPacketColumns(width)
+		local available = width - 24
+		if available <= 0 then available = frame:GetWide() - 88 end
+		local timeWidth = math.max(55, math.min(72, math.floor(available * 0.12)))
+		local directionWidth = math.max(80, math.min(120, math.floor(available * 0.2)))
+		local sizeWidth = math.max(50, math.min(72, math.floor(available * 0.12)))
+		packetTimeColumn:SetFixedWidth(timeWidth)
+		packetDirectionColumn:SetFixedWidth(directionWidth)
+		packetNameColumn:SetFixedWidth(math.max(100, available - timeWidth - directionWidth - sizeWidth))
+		packetSizeColumn:SetFixedWidth(sizeWidth)
+	end
+	packetList.OnSizeChanged = function(_, width)
+		LayoutPacketColumns(width)
+	end
+	LayoutPacketColumns(packetList:GetWide())
+	StyleScrollPanel(packetList)
+
+	local function RenderPacketLog()
+		if not IsValid(packetList) then return end
+		packetList:Clear()
+		for index = #packetLog, 1, -1 do
+			local entry = packetLog[index]
+			local row = packetList:AddLine(
+				entry.time,
+				entry.direction,
+				entry.name,
+				entry.sizeBytes .. " B"
+			)
+			ApplyThemeColors(row)
+		end
+		SetStatus(packetStatus, #packetLog .. " FoxPeek messages recorded (latest "
+			.. MAX_PACKET_LOG .. " retained).", C.text)
+	end
+
+	OnPacketLogged = function()
+		if activePage == "packets" then RenderPacketLog() end
+	end
+
+	local clearPacketLogButton = MakeButton(packetsActions, "Clear", function()
+		for index = #packetLog, 1, -1 do
+			packetLog[index] = nil
+		end
+		RenderPacketLog()
+	end)
+	clearPacketLogButton:Dock(LEFT)
+	packetStatus = vgui.Create("DLabel", packetsActions)
+	packetStatus:Dock(FILL)
+	packetStatus:DockMargin(8, 0, 0, 0)
+	packetStatus:SetFont("Foxpeek.Small")
+	packetStatus:SetText("No FoxPeek messages recorded.")
+	SetThemeTextColor(packetStatus, "text")
 
 	local browser = vgui.Create("DPanel", filesPage)
 	browser:Dock(LEFT)
@@ -904,7 +1144,7 @@ body { color:var(--editor-text); font:14px/19px "Roboto Mono","Courier New",mono
 	nextbotHeading:SetTall(24)
 	nextbotHeading:SetText("SERVER NEXTBOT TUNING")
 	nextbotHeading:SetFont("Foxpeek.Small")
-	SetThemeTextColor(nextbotHeading, "muted")
+	SetThemeTextColor(nextbotHeading, "text")
 
 	local nextbotInfo = vgui.Create("DLabel", nextbotPage)
 	nextbotInfo:Dock(TOP)
@@ -913,7 +1153,7 @@ body { color:var(--editor-text); font:14px/19px "Roboto Mono","Courier New",mono
 	nextbotInfo:SetWrap(true)
 	nextbotInfo:SetText("For servers you control; requires Foxpeek installed server-side and admin access. Speed changes the NextBot locomotor; hull scale changes physical collision bounds. Attack reach and damage hitboxes are bot-specific and are not changed here.")
 	nextbotInfo:SetFont("Foxpeek.Small")
-	SetThemeTextColor(nextbotInfo, "warning")
+	SetThemeTextColor(nextbotInfo, "text")
 
 	local nextbotStatus = vgui.Create("DLabel", nextbotPage)
 	nextbotStatus:Dock(BOTTOM)
@@ -921,7 +1161,7 @@ body { color:var(--editor-text); font:14px/19px "Roboto Mono","Courier New",mono
 	nextbotStatus:SetTall(20)
 	nextbotStatus:SetFont("Foxpeek.Small")
 	nextbotStatus:SetText("Open this page to request the server's NextBot list.")
-	SetThemeTextColor(nextbotStatus, "muted")
+	SetThemeTextColor(nextbotStatus, "text")
 
 	local nextbotList = vgui.Create("DListView", nextbotPage)
 	nextbotList:Dock(LEFT)
@@ -990,7 +1230,7 @@ body { color:var(--editor-text); font:14px/19px "Roboto Mono","Courier New",mono
 			net.WriteFloat(speed)
 			net.WriteFloat(hullScale)
 		end
-		net.SendToServer()
+		SendTrackedPacket(NEXTBOT_NET_MESSAGE)
 		return true
 	end
 
@@ -1037,7 +1277,7 @@ body { color:var(--editor-text); font:14px/19px "Roboto Mono","Courier New",mono
 	swepHeading:SetTall(24)
 	swepHeading:SetText("SERVER SWEP TUNING")
 	swepHeading:SetFont("Foxpeek.Small")
-	SetThemeTextColor(swepHeading, "muted")
+	SetThemeTextColor(swepHeading, "text")
 
 	local swepInfo = vgui.Create("DLabel", swepPage)
 	swepInfo:Dock(TOP)
@@ -1046,7 +1286,7 @@ body { color:var(--editor-text); font:14px/19px "Roboto Mono","Courier New",mono
 	swepInfo:SetWrap(true)
 	swepInfo:SetText("For servers you control; admin-only and session-only. Changes apply to all players' copies. Supports standard Primary damage, delay, recoil, and clip fields; reload time only affects weapon bases that use Primary.ReloadTime.")
 	swepInfo:SetFont("Foxpeek.Small")
-	SetThemeTextColor(swepInfo, "warning")
+	SetThemeTextColor(swepInfo, "text")
 
 	local swepStatus = vgui.Create("DLabel", swepPage)
 	swepStatus:Dock(BOTTOM)
@@ -1054,7 +1294,7 @@ body { color:var(--editor-text); font:14px/19px "Roboto Mono","Courier New",mono
 	swepStatus:SetTall(20)
 	swepStatus:SetFont("Foxpeek.Small")
 	swepStatus:SetText("Open this page to request the server's SWEP list.")
-	SetThemeTextColor(swepStatus, "muted")
+	SetThemeTextColor(swepStatus, "text")
 
 	local swepList = vgui.Create("DListView", swepPage)
 	swepList:Dock(LEFT)
@@ -1185,7 +1425,7 @@ body { color:var(--editor-text); font:14px/19px "Roboto Mono","Courier New",mono
 				net.WriteFloat(reloadSlider:GetValue())
 			end
 		end
-		net.SendToServer()
+		SendTrackedPacket(SWEP_NET_MESSAGE)
 		return true
 	end
 
@@ -1298,7 +1538,7 @@ body { color:var(--editor-text); font:14px/19px "Roboto Mono","Courier New",mono
 		if scale ~= nil then
 			net.WriteFloat(scale)
 		end
-		net.SendToServer()
+		SendTrackedPacket(MODEL_SCALE_NET_MESSAGE)
 		return true
 	end
 
@@ -1342,7 +1582,8 @@ body { color:var(--editor-text); font:14px/19px "Roboto Mono","Courier New",mono
 		resetModelScaleButton:SetEnabled(true)
 	end
 
-	net.Receive(MODEL_SCALE_NET_MESSAGE, function()
+	net.Receive(MODEL_SCALE_NET_MESSAGE, function(length)
+		RecordPacket("Server -> Client", MODEL_SCALE_NET_MESSAGE, length / 8)
 		if not IsValid(modelScaleList) then return end
 		local response = net.ReadUInt(3)
 		if response == 3 then
@@ -1388,7 +1629,8 @@ body { color:var(--editor-text); font:14px/19px "Roboto Mono","Courier New",mono
 		end
 	end)
 
-	net.Receive(SWEP_NET_MESSAGE, function()
+	net.Receive(SWEP_NET_MESSAGE, function(length)
+		RecordPacket("Server -> Client", SWEP_NET_MESSAGE, length / 8)
 		if not IsValid(swepList) then return end
 		local response = net.ReadUInt(3)
 		if response == 3 then
@@ -1420,6 +1662,7 @@ body { color:var(--editor-text); font:14px/19px "Roboto Mono","Courier New",mono
 						or C.background
 					draw.RoundedBox(3, 0, 0, width, height, color)
 				end
+				ApplyThemeColors(row)
 			end
 			local message = count == 0 and "No compatible SWEPs were found."
 				or truncated and "Showing the first 255 compatible SWEPs."
@@ -1440,15 +1683,21 @@ body { color:var(--editor-text); font:14px/19px "Roboto Mono","Courier New",mono
 		nextbotPage:SetVisible(page == "nextbots")
 		swepPage:SetVisible(page == "sweps")
 		modelScalePage:SetVisible(page == "modelscale")
+		activityPage:SetVisible(page == "activity")
+		packetsPage:SetVisible(page == "packets")
 		settingsPage:SetVisible(page == "settings")
 		AnimatePanelIn(page == "files" and filesPage
 			or page == "nextbots" and nextbotPage
 			or page == "sweps" and swepPage
 			or page == "modelscale" and modelScalePage
+			or page == "activity" and activityPage
+			or page == "packets" and packetsPage
 			or settingsPage)
 		if page == "nextbots" then RefreshNextBots() end
 		if page == "sweps" then RefreshSWEPs() end
 		if page == "modelscale" then RefreshModelEntities() end
+		if page == "activity" then RefreshActivity() end
+		if page == "packets" then RenderPacketLog() end
 	end
 	for page, button in pairs(tabButtons) do
 		local currentPage = page
@@ -1464,7 +1713,76 @@ body { color:var(--editor-text); font:14px/19px "Roboto Mono","Courier New",mono
 	end
 	ApplyOpenTheme()
 
-	net.Receive(NEXTBOT_NET_MESSAGE, function()
+	local function AddActivityPlaceholder(list, message)
+		local row = list:AddLine(message, "")
+		ApplyThemeColors(row)
+	end
+
+	net.Receive(ACTIVITY_NET_MESSAGE, function(length)
+		RecordPacket("Server -> Client", ACTIVITY_NET_MESSAGE, length / 8)
+		if not IsValid(activityPage) then return end
+		local response = net.ReadUInt(2)
+		local list = response == 1 and addonActivityList
+			or response == 2 and entityActivityList
+			or response == 3 and soundActivityList
+		if not IsValid(list) then return end
+
+		list:Clear()
+		local count = net.ReadUInt(8)
+		local truncated = net.ReadBool()
+		if response == 1 then
+			for _ = 1, count do
+				local title = net.ReadString()
+				local workshopID = net.ReadString()
+				local row = list:AddLine(title, workshopID)
+				ApplyThemeColors(row)
+			end
+			if count == 0 then
+				AddActivityPlaceholder(list, "No mounted Workshop addons.")
+			end
+			if truncated then
+				AddActivityPlaceholder(list, "Additional addons omitted.")
+			end
+		elseif response == 2 then
+			for _ = 1, count do
+				local index = net.ReadUInt(16)
+				local kind = net.ReadString()
+				local class = net.ReadString()
+				local model = net.ReadString()
+				local description = class .. " (#" .. index .. ")"
+				if model ~= "" then description = description .. " " .. model end
+				local row = list:AddLine(kind, description)
+				ApplyThemeColors(row)
+			end
+			if count == 0 then
+				AddActivityPlaceholder(list, "No spawned entities tracked.")
+			end
+			if truncated then
+				AddActivityPlaceholder(list, "Additional entities omitted.")
+			end
+		elseif response == 3 then
+			for _ = 1, count do
+				local name = net.ReadString()
+				local sourceIndex = net.ReadUInt(16)
+				local sourceClass = net.ReadString()
+				local age = net.ReadFloat()
+				local source = sourceClass == "" and "Unknown source"
+					or sourceClass .. " (#" .. sourceIndex .. ")"
+				local row = list:AddLine(name .. " (" .. string.format("%.1fs ago", age) .. ")", source)
+				ApplyThemeColors(row)
+			end
+			if count == 0 then
+				AddActivityPlaceholder(list, "No recent sound events.")
+			end
+			if truncated then
+				AddActivityPlaceholder(list, "Older sound events omitted.")
+			end
+		end
+		SetStatus(activityStatus, "Server activity snapshot updated.", C.text)
+	end)
+
+	net.Receive(NEXTBOT_NET_MESSAGE, function(length)
+		RecordPacket("Server -> Client", NEXTBOT_NET_MESSAGE, length / 8)
 		if not IsValid(nextbotList) then return end
 		local response = net.ReadUInt(3)
 		if response == 3 then
@@ -1490,6 +1808,7 @@ body { color:var(--editor-text); font:14px/19px "Roboto Mono","Courier New",mono
 						or C.background
 					draw.RoundedBox(3, 0, 0, width, height, color)
 				end
+				ApplyThemeColors(row)
 			end
 			local message = count == 0 and "No NextBots were found on the server."
 				or truncated and "Showing the first 255 NextBots."
